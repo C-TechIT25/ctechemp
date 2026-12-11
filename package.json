@@ -1,6 +1,6 @@
 {
   "name": "ctechsheet",
-  "version": "1.0.0",
+  "version": "2.2.5",
   "private": true,
   "type": "module",
   "description": "C-Tech Employee Time-Sheet Desktop Application",

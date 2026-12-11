@@ -1,34 +1,45 @@
 // Shared report masthead and summary cards. Measurements are in millimetres.
-export function drawReportHeader(doc, { title, subtitle, count, margin }) {
+export function drawReportHeader(doc, { title, subtitle, count, margin, logo }) {
   const x = margin.left;
   const width = doc.internal.pageSize.getWidth() - x - margin.right;
   const y = margin.top;
+  const textX = x + (logo ? 32 : 16);
   const portrait = width < 220;
   doc.setFillColor(240, 249, 255);
-  doc.roundedRect(x, y, width, portrait ? 29 : 22, 2, 2, 'F');
-  doc.setFillColor(14, 165, 233);
-  doc.roundedRect(x + 4, y + 4, 8, 8, 2, 2, 'F');
+  doc.roundedRect(x, margin.top, width, portrait ? 29 : 22, 2, 2, 'F');
+  if (logo) {
+    const image = doc.getImageProperties(logo);
+    const stampSize = portrait ? 23 : 18;
+    const scale = Math.min(stampSize / image.width, stampSize / image.height);
+    const logoWidth = image.width * scale;
+    const logoHeight = image.height * scale;
+    doc.addImage(logo, 'PNG', x + 4 + (23 - logoWidth) / 2, y + ((portrait ? 29 : 22) - logoHeight) / 2, logoWidth, logoHeight);
+  } else {
+    doc.setFillColor(14, 165, 233);
+    doc.roundedRect(x + 4, y + 4, 8, 8, 2, 2, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(255, 255, 255);
+    doc.text('CT', x + 8, y + 9.5, { align: 'center' });
+  }
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10);
-  doc.setTextColor(255, 255, 255);
-  doc.text('CT', x + 8, y + 9.5, { align: 'center' });
   doc.setTextColor(3, 105, 161);
   doc.setFontSize(8);
-  doc.text('C-TECH ENGINEERING', x + 16, y + 5);
+  doc.text('C-TECH ENGINEERING', textX, y + 5);
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(14);
-  doc.text(title, x + 16, y + 12);
+  doc.text(title, textX, y + 12);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
   doc.setTextColor(71, 85, 105);
-  doc.text(subtitle, x + 16, y + 18);
+  doc.text(subtitle, textX, y + 18);
   const right = x + width - 6;
   doc.setFontSize(7);
   doc.setTextColor(100, 116, 139);
   if (!portrait) doc.text('GENERATED ON', right, y + 5, { align: 'right' });
   doc.setFontSize(8);
   doc.setTextColor(15, 23, 42);
-  doc.text(new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }), portrait ? x + 16 : right, y + (portrait ? 25 : 11), { align: portrait ? 'left' : 'right' });
+  doc.text(new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }), portrait ? textX : right, y + (portrait ? 25 : 11), { align: portrait ? 'left' : 'right' });
   doc.setFontSize(8);
   doc.setTextColor(3, 105, 161);
   doc.text(`${count} records  |  IST`, right, y + (portrait ? 25 : 18), { align: 'right' });

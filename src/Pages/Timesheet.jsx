@@ -1,5 +1,6 @@
 import WindowedTableRecord from '../components/WindowedTableRecord';
 import { drawReportHeader, drawReportMetrics } from '../utils/pdfReportLayout';
+import { normalizePdfText } from '../utils/pdfText';
 import { apiFetch as fetch } from '../utils/apiClient';
 import { useSessionState, useRefreshOnReturn } from '../context/useSessionState';
 import React, { useEffect, useState, useMemo, useCallback, useRef } from "react";
@@ -82,6 +83,14 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatIndianTime } from '../utils/dateTime';
 import PageSkeleton from '../components/PageSkeleton';
+import ctechLogo from '../assets/ctech-round-logo.png';
+
+const loadReportLogo = () => new Promise((resolve, reject) => {
+  const image = new Image();
+  image.onload = () => resolve(image);
+  image.onerror = () => reject(new Error('Unable to load the company logo.'));
+  image.src = ctechLogo;
+});
 
 // ---------------------------------------------------------------------------
 // Shared design tokens — same palette/type used across Todo, Timesheet,
@@ -170,12 +179,12 @@ const RadialProgress = ({ value = 0, size = 108, stroke = 11, color = COLORS.pri
 };
 
 const StatTile = ({ label, value, color, icon }) => (
-  <Box sx={{ p: 1.75, borderRadius: '14px', bgcolor: alpha(color, 0.06), borderLeft: `3px solid ${color}`, minWidth: 130, flex: 1 }}>
-    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-      <Typography sx={{ fontWeight: 800, fontSize: '1.4rem', color }}>
+  <Box sx={{ p: 2.25, borderRadius: '16px', background: `linear-gradient(135deg, #fff, ${alpha(color, 0.05)})`, border: `1px solid ${COLORS.border}`, minWidth: 0, minHeight: 112, boxSizing: 'border-box' }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
+      <Typography sx={{ fontWeight: 800, fontSize: '1.4rem', color: COLORS.ink, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere', minWidth: 0 }}>
         <Display>{value}</Display>
       </Typography>
-      <Box sx={{ color, opacity: 0.85, display: 'flex' }}>{icon}</Box>
+      <Box sx={{ color, bgcolor: alpha(color, 0.10), borderRadius: '12px', width: 40, height: 40, flexShrink: 0, alignItems: 'center', justifyContent: 'center', display: 'flex' }}>{icon}</Box>
     </Box>
     <Typography variant="caption" sx={{ color: COLORS.muted, fontWeight: 500 }}>
       {label}
@@ -755,7 +764,7 @@ export default function Timesheet() {
 
       let currentY = MARGIN.top;
 
-      currentY = drawReportHeader(doc, { title: 'Timesheet Details', subtitle: 'Employee work records and time tracking', count: selectedData.length, margin: MARGIN });
+      currentY = drawReportHeader(doc, { title: 'Timesheet Details', subtitle: 'Employee work records and time tracking', count: selectedData.length, margin: MARGIN, logo: await loadReportLogo() });
 
       // ===== SUMMARY STATISTICS =====
       const totalWorkingHoursSel = selectedData.reduce((sum, row) => sum + (parseFloat(row.working_hours) || 0), 0);
@@ -786,7 +795,7 @@ export default function Timesheet() {
           `Department: ${timesheet.department || 'N/A'}`,
           `Date: ${formatDateLocal(timesheet.date)}`,
           `Work mode: ${timesheet.work_mode || 'N/A'}`,
-        ].join('\n');
+        ];
         const work = [
           `Day: ${timesheet.day || 'N/A'}`,
           `Activity: ${timesheet.activity_category || 'N/A'}`,
@@ -794,7 +803,7 @@ export default function Timesheet() {
           `OT hours: ${hours(timesheet.ot_hours)}`,
           `Total hours: ${hours(timesheet.total_hours_calculated)}`,
           `Permission: ${hours(timesheet.permission_hours)}`,
-        ].join('\n');
+        ];
         const tracking = `Check in: ${formatTimeLocal(timesheet.check_in)}    |    Check out: ${formatTimeLocal(timesheet.check_out)}    |    Lunch in: ${formatTimeLocal(timesheet.lunch_in)}    |    Lunch out: ${formatTimeLocal(timesheet.lunch_out)}`;
         autoTable(doc, {
           startY: currentY,
@@ -805,20 +814,20 @@ export default function Timesheet() {
             ['Employee information', 'Work information'],
           ],
           body: [
-            [employee, work],
-            [{ content: `Description\n${timesheet.description?.trim() || 'N/A'}`, colSpan: 2 }],
+            ...employee.map((field, fieldIndex) => [field, work[fieldIndex]]),
+            [{ content: `Description\n${normalizePdfText(timesheet.description) || 'N/A'}`, colSpan: 2, styles: { overflow: 'linebreak', halign: 'left' } }],
             [{ content: tracking, colSpan: 2, styles: { fillColor: [240, 249, 255] } }],
             [{ content: `Work duration: ${calculateWorkDurationLocal(timesheet.check_in, timesheet.check_out)}    |    Status: ${timesheet.remark || 'Pending Review'}`, colSpan: 2 }],
           ],
-          styles: { fontSize: 8, cellPadding: 2.5, overflow: 'linebreak', valign: 'top', lineColor: PDF_COLORS.border, lineWidth: 0.2, textColor: PDF_COLORS.text },
-          headStyles: { fillColor: PDF_COLORS.primary, textColor: [255, 255, 255], fontStyle: 'bold' },
+          styles: { fontSize: 8, cellPadding: { top: 1, right: 2, bottom: 1, left: 2 }, overflow: 'linebreak', valign: 'top', lineColor: PDF_COLORS.border, lineWidth: 0.2, textColor: PDF_COLORS.text },
+          headStyles: { fillColor: PDF_COLORS.primary, textColor: [255, 255, 255], fontStyle: 'bold', cellPadding: { top: 1.25, right: 2, bottom: 1.25, left: 2 } },
           columnStyles: { 0: { cellWidth: CONTENT_WIDTH / 2 }, 1: { cellWidth: CONTENT_WIDTH / 2 } },
           // Measure the entire record before drawing its heading.
           pageBreak: 'avoid',
           rowPageBreak: 'avoid',
           showHead: 'everyPage',
         });
-        currentY = doc.lastAutoTable.finalY + 6;
+        currentY = doc.lastAutoTable.finalY + 3;
       });
 
       // ===== FOOTER =====
@@ -912,7 +921,7 @@ export default function Timesheet() {
 
   // ==================== PDF EXPORT ====================
 
-  const exportToPDF = useCallback(() => {
+  const exportToPDF = useCallback(async () => {
     handleExportMenuClose();
 
     try {
@@ -950,7 +959,7 @@ export default function Timesheet() {
         orange: [249, 115, 22],
       };
 
-      let currentY = drawReportHeader(doc, { title: 'Timesheet Report', subtitle: 'Attendance, working hours and approval overview', count: exportRows.length, margin: MARGIN });
+      let currentY = drawReportHeader(doc, { title: 'Timesheet Report', subtitle: 'Attendance, working hours and approval overview', count: exportRows.length, margin: MARGIN, logo: await loadReportLogo() });
 
       const summaryStats = [
         { label: 'Employees', value: uniqueEmployeesAll.toString(), borderColor: PDF_COLORS.primary },
@@ -984,17 +993,17 @@ export default function Timesheet() {
         theme: 'grid',
 
         columnStyles: {
-          0: { halign: 'left' },
-          1: { halign: 'left' },
-          2: { halign: 'left' },
-          3: { halign: 'left' },
-          4: { halign: 'center' },
-          5: { halign: 'center' },
-          6: { halign: 'center' },
-          7: { halign: 'center' },
-          8: { halign: 'left' },
-          9: { halign: 'center' },
-          10: { halign: 'center' }
+          0: { halign: 'left', cellWidth: CONTENT_WIDTH * 16 / 186 },
+          1: { halign: 'left', cellWidth: CONTENT_WIDTH * 25 / 186 },
+          2: { halign: 'left', cellWidth: CONTENT_WIDTH * 24 / 186 },
+          3: { halign: 'left', cellWidth: CONTENT_WIDTH * 26 / 186 },
+          4: { halign: 'center', cellWidth: CONTENT_WIDTH * 15 / 186 },
+          5: { halign: 'center', cellWidth: CONTENT_WIDTH * 15 / 186 },
+          6: { halign: 'center', cellWidth: CONTENT_WIDTH * 10 / 186 },
+          7: { halign: 'center', cellWidth: CONTENT_WIDTH * 12 / 186 },
+          8: { halign: 'left', cellWidth: CONTENT_WIDTH * 17 / 186 },
+          9: { halign: 'center', cellWidth: CONTENT_WIDTH * 13 / 186 },
+          10: { halign: 'center', cellWidth: CONTENT_WIDTH * 13 / 186 }
         },
 
         headStyles: {
@@ -1254,9 +1263,9 @@ export default function Timesheet() {
           )}
 
           {/* Overview */}
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 3.5, flexWrap: 'wrap', mb: 3 }}>
-            <RadialProgress value={approvedRate} color={COLORS.primary} />
-            <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', flex: 1, minWidth: 280 }}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '120px minmax(0, 1fr)' }, alignItems: 'center', gap: 2, mb: 3 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'center', py: 1 }}><RadialProgress value={approvedRate} color={COLORS.primary} /></Box>
+            <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))', xl: 'repeat(6, minmax(0, 1fr))' }, minWidth: 0 }}>
               <StatTile label="Total employees" value={stats.uniqueEmployees} color={COLORS.primary} icon={<Groups fontSize="small" />} />
               <StatTile label="Total entries" value={timesheets.length} color={COLORS.info} icon={<CalendarMonth fontSize="small" />} />
               <StatTile label="Working Hours" value={`${stats.totalWorkingHours.toFixed(1)}h`} color={COLORS.primary} icon={<AccessTimeIcon fontSize="small" />} />
@@ -1434,14 +1443,14 @@ export default function Timesheet() {
                     <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, width: 50, borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }} />
                     <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, minWidth: 120, borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Date/Day</TableCell>
                     <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, minWidth: 150, borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Employee</TableCell>
-                    <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, minWidth: 120, borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Department</TableCell>
+                    <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, width: 220, borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Department</TableCell>
                     <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, minWidth: 120, borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Activity</TableCell>
                     <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, minWidth: 100, borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Work mode</TableCell>
-                    <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, minWidth: 60, textAlign: "center", borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Working Hrs</TableCell>
-                    <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, minWidth: 60, textAlign: "center", borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>OT Hrs</TableCell>
-                    <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, minWidth: 60, textAlign: "center", borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Total Hrs</TableCell>
+                    <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, width: 110, px: 1, whiteSpace: "nowrap", textAlign: "center", borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Working Hrs</TableCell>
+                    <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, width: 80, px: 1, whiteSpace: "nowrap", textAlign: "center", borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>OT Hrs</TableCell>
+                    <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, width: 90, px: 1, whiteSpace: "nowrap", textAlign: "center", borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Total Hrs</TableCell>
                     <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, minWidth: 80, borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Remark</TableCell>
-                    <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, width: 60, borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Actions</TableCell>
+                    <TableCell align="center" sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, width: 100, px: 2, whiteSpace: 'nowrap', borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Actions</TableCell>
                   </TableRow>
                 </TableHead>
 
@@ -1560,7 +1569,7 @@ export default function Timesheet() {
                               </RemarkTooltip>
                             </TableCell>
 
-                            <TableCell>
+                            <TableCell align="center" sx={{ width: 100, px: 2, whiteSpace: 'nowrap' }}>
                               <Tooltip title="More options">
                                 <IconButton
                                   size="small"

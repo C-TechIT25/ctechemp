@@ -1,7 +1,7 @@
 import {
   Drawer,
   List,
-  ListItem,
+  ListItemButton,
   ListItemText,
   Toolbar,
   Box,
@@ -59,7 +59,7 @@ const Display = ({ children, sx = {} }) => (
 );
 
 const StyledDrawer = styled(Drawer, {
-  shouldForwardProp: (prop) => prop !== 'mobileOpen',
+  shouldForwardProp: (prop) => prop !== 'mobileOpen' && prop !== 'isMobile',
 })(({ theme, mobileOpen, isMobile }) => ({
   width: drawerWidth,
   flexShrink: 0,
@@ -95,7 +95,7 @@ const SidebarHeader = styled(Box)(({ theme }) => ({
   marginTop: theme.spacing(-8),
 }));
 
-const StyledListItem = styled(ListItem, {
+const StyledListItem = styled(ListItemButton, {
   shouldForwardProp: (prop) => prop !== "active",
 })(({ active }) => ({
   borderRadius: 14,
@@ -262,7 +262,7 @@ export default function Sidebar({ mobileOpen, onClose }) {
 
         <List sx={{ mt: 1, pb: 2, overflow: 'auto' }}>
           {menu.map((item) => (
-            <StyledListItem button key={item.label} onClick={() => handleMenuItemClick(item.path)} active={isActive(item.path)}>
+            <StyledListItem key={item.label} onClick={() => handleMenuItemClick(item.path)} active={isActive(item.path)}>
               <ListItemIcon>{item.icon}</ListItemIcon>
               <ListItemText primary={item.label} primaryTypographyProps={{ noWrap: true }} />
             </StyledListItem>

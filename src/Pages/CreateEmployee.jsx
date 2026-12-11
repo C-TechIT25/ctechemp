@@ -176,7 +176,7 @@ const BLANK = {
 // ── QR Code helpers ────────────────────────────────────────────────────────────
 function getProfileUrl(employeeId) {
   const cleanId = String(employeeId).trim();
-  return `${window.location.origin}/#/${cleanId}`;
+  return `https://employee.ctechengineering.in/#/${cleanId}`;
 }
 
 async function generateQRCode(employeeId) {
@@ -1014,6 +1014,7 @@ function EmployeeFormDialog({ open, employee, onClose, onSuccess }) {
   const [error, setError]             = useState("");
   const [dragOver, setDragOver]       = useState(false);
   const fileRef = useRef();
+  const dialogContentRef = useRef();
   const isMobile = useMediaQuery("(max-width:640px)");
 
   useEffect(() => {
@@ -1047,7 +1048,14 @@ function EmployeeFormDialog({ open, employee, onClose, onSuccess }) {
 
   const handleSubmit = async () => {
     setError("");
-    const err = validate(); if (err) { setError(err); return; }
+    const err = validate();
+    if (err) {
+      setError(err);
+      requestAnimationFrame(() => {
+        dialogContentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      });
+      return;
+    }
     setLoading(true);
     try {
       let photoURL = employee?.photoURL || "";
@@ -1070,7 +1078,13 @@ function EmployeeFormDialog({ open, employee, onClose, onSuccess }) {
         await addDoc(collection(db, "employees"), { ...data, createdAt: serverTimestamp() });
         onSuccess("Employee created successfully!");
       }
-    } catch (e) { setError("Firebase error: " + e.message); }
+    } catch (e) {
+      console.error("Failed to save employee:", e);
+      setError("Unable to save employee: " + (e?.message || "Unknown error"));
+      requestAnimationFrame(() => {
+        dialogContentRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      });
+    }
     finally { setLoading(false); }
   };
 
@@ -1119,7 +1133,7 @@ function EmployeeFormDialog({ open, employee, onClose, onSuccess }) {
         </Box>
       </Box>
 
-      <DialogContent sx={{ p: 0, background: "#F8FAFC" }}>
+      <DialogContent ref={dialogContentRef} sx={{ p: 0, background: "#F8FAFC" }}>
         <Box sx={{ p: { xs: 1.5, md: 3 }, display: "flex", flexDirection: "column", gap: { xs: 1.75, md: 2.5 } }}>
 
           {error && (
@@ -1406,6 +1420,11 @@ function EmployeeFormDialog({ open, employee, onClose, onSuccess }) {
       </DialogContent>
 
       <DialogActions sx={{ px: { xs: 2, md: 3 }, py: { xs: 1.75, md: 2 }, borderTop: "1px solid #F1F5F9", gap: 1 }}>
+        {error && (
+          <Typography role="alert" sx={{ mr: "auto", color: "error.main", fontSize: { xs: 11, md: 12.5 }, fontWeight: 600 }}>
+            {error}
+          </Typography>
+        )}
         <Button variant="outlined" onClick={onClose} disabled={loading}
           size={isMobile ? "small" : "medium"}
           sx={{ borderColor: "#E2E8F0", color: "#475569", "&:hover": { background: "#F1F5F9" }, fontSize: { xs: 12, md: 14 } }}>
@@ -1436,7 +1455,7 @@ function ViewProfileDialog({ open, employee, onClose, onEdit, canModifyEmployees
         display: "flex", alignItems: "flex-start", gap: 1.5,
         py: { xs: 1, md: 1.25 }, borderBottom: "1px solid #F8FAFC", "&:last-child": { borderBottom: "none" },
       }}>
-        <Box sx={{ width: { xs: 28, md: 32 }, height: { xs: 28, md: 32 }, borderRadius: "8px", background: "#EEF2FF", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, mt: 0.25 }}>
+        <Box sx={{ width: { xs: 28, md: 32 }, height: { xs: 28, md: 32 }, borderRadius: "8px", background: "#F0F9FF", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, mt: 0.25 }}>
           {React.cloneElement(icon, { sx: { color: "#0EA5E9", fontSize: { xs: 14, md: 16 } } })}
         </Box>
         <Box>
@@ -1450,29 +1469,30 @@ function ViewProfileDialog({ open, employee, onClose, onEdit, canModifyEmployees
   if (!emp) return null;
   const isActive = emp.status === "Active";
   const co = COMPANY_OPTIONS.find(c => c.value === emp.company) || COMPANY_OPTIONS[0];
+  const companyName = co.value === "C-Tech" ? "C-Tech Engineering & Construction (P) Limited" : co.label;
   const hasBenefits = emp.esiNumber || emp.pfNumber || emp.insuranceNumber || emp.groupInsuranceNumber;
 
   return (
     <Dialog open={open} onClose={onClose} TransitionComponent={SlideUp}
       fullWidth maxWidth="sm" fullScreen={isMobile} scroll="paper">
 
-      <Box sx={{ background: "linear-gradient(145deg,#4F46E5 0%,#3730A3 55%,#1E1B4B 100%)", position: "relative", overflow: "hidden" }}>
+      <Box sx={{ background: "linear-gradient(125deg,#0EA5E9 0%,#0284C7 55%,#075985 100%)", position: "relative", overflow: "hidden", flexShrink: 0, borderBottom: "1px solid #BAE6FD" }}>
         <Box sx={{ position: "absolute", top: -40, right: -40, width: 160, height: 160, borderRadius: "50%", border: "40px solid rgba(255,255,255,0.05)" }} />
         <Box sx={{ position: "absolute", inset: 0, background: "radial-gradient(ellipse at 80% 50%,rgba(255,255,255,0.05) 0%,transparent 60%)" }} />
-        <Box sx={{ position: "relative", zIndex: 2, pt: { xs: 3, md: 4 }, pb: { xs: 3.5, md: 5 }, px: 3, display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center" }}>
-          <IconButton onClick={onClose}
-            sx={{ position: "absolute", top: 10, right: 10, color: "rgba(255,255,255,0.7)", "&:hover": { background: "rgba(255,255,255,0.1)" } }}>
+        <Box sx={{ position: "relative", zIndex: 2, pt: { xs: 2.5, md: 3 }, pb: { xs: 2.5, md: 3 }, px: 3, display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center" }}>
+          <IconButton onClick={onClose} aria-label="Close employee profile"
+            sx={{ position: "absolute", top: 10, right: 10, color: "#fff", background: "rgba(255,255,255,0.14)", border: "1px solid rgba(255,255,255,0.2)", "&:hover": { background: "rgba(255,255,255,0.1)" } }}>
             <CloseIcon fontSize="small" />
           </IconButton>
           <Badge overlap="circular" anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-            badgeContent={<Box sx={{ width: 16, height: 16, borderRadius: "50%", background: isActive ? "#22c55e" : "#f59e0b", border: "2px solid #4F46E5" }} />}>
+            badgeContent={<Box sx={{ width: 16, height: 16, borderRadius: "50%", background: isActive ? "#22c55e" : "#f59e0b", border: "2px solid #0284C7" }} />}>
             <Avatar src={emp.photoURL}
-              sx={{ width: { xs: 70, md: 86 }, height: { xs: 70, md: 86 }, border: "3px solid rgba(255,255,255,0.3)", background: "linear-gradient(135deg,#1e40af,#4F46E5)", fontSize: { xs: 24, md: 30 }, fontWeight: 700, color: "#fff" }}>
+              sx={{ width: { xs: 70, md: 86 }, height: { xs: 70, md: 86 }, border: "3px solid rgba(255,255,255,0.85)", boxShadow: "0 6px 20px rgba(7,89,133,0.25)", background: "#0369A1", fontSize: { xs: 24, md: 30 }, fontWeight: 700, color: "#fff" }}>
               {!emp.photoURL && (emp.fullName || "?")[0]}
             </Avatar>
           </Badge>
           <Typography sx={{ fontWeight: 800, color: "#fff", mt: 1.5, mb: 0.5, fontSize: { xs: 17, md: 21 }, ...displaySx }}>{emp.fullName}</Typography>
-          <Typography sx={{ color: "rgba(255,255,255,0.65)", mb: 1.5, fontSize: { xs: 11.5, md: 13 } }}>
+          <Typography sx={{ color: "#E0F2FE", mb: 1.5, fontSize: { xs: 11.5, md: 13 } }}>
             {emp.designation}{emp.department ? ` · ${emp.department}` : ""}
           </Typography>
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, justifyContent: "center" }}>
@@ -1484,8 +1504,8 @@ function ViewProfileDialog({ open, employee, onClose, onEdit, canModifyEmployees
                 sx={{ background: "rgba(255,255,255,0.12)", border: "0.5px solid rgba(255,255,255,0.25)", color: "rgba(255,255,255,0.85)", fontWeight: 600, fontSize: 10 }} />
             )}
             {emp.company && (
-              <Chip label={co.label} size="small"
-                sx={{ background: "rgba(255,255,255,0.12)", border: "0.5px solid rgba(255,255,255,0.25)", color: "rgba(255,255,255,0.85)", fontWeight: 600, fontSize: 10 }} />
+              <Chip label={companyName} size="small"
+                sx={{ background: "rgba(255,255,255,0.12)", border: "0.5px solid rgba(255,255,255,0.25)", color: "rgba(255,255,255,0.85)", fontWeight: 600, fontSize: 10, maxWidth: "100%", height: "auto", "& .MuiChip-label": { whiteSpace: "normal", py: 0.5, lineHeight: 1.4 } }} />
             )}
             {emp.location && !isMobile && (
               <Chip label={emp.location} size="small"
@@ -1504,19 +1524,19 @@ function ViewProfileDialog({ open, employee, onClose, onEdit, canModifyEmployees
             </Box>
             <Box sx={{ flex: 1 }}>
               <Typography sx={{ fontWeight: 700, color: "#166534", fontSize: { xs: 12.5, md: 13.5 } }}>Identity Verified</Typography>
-              <Typography sx={{ color: "#4ade80", mt: 0.2, fontSize: { xs: 10.5, md: 11.5 } }}>Authenticated via C-Tech QR Code</Typography>
+              <Typography sx={{ color: "#15803D", mt: 0.2, fontSize: { xs: 10.5, md: 11.5 } }}>Authenticated via C-Tech QR Code</Typography>
             </Box>
             <Chip label="Live" size="small" sx={{ background: "#DCFCE7", color: "#166534", fontWeight: 700, fontSize: 11 }} />
           </Paper>
 
           <Grid container spacing={1.25}>
             {[
-              { label: "Experience", value: calcExperience(emp.joiningDate) || "—", color: "#4F46E5", border: "#4F46E5" },
+              { label: "Experience", value: calcExperience(emp.joiningDate) || "—", color: "#0284C7", border: "#0EA5E9" },
               { label: "Blood Group", value: emp.bloodGroup || "—",                 color: "#dc2626", border: "#dc2626" },
               { label: "Status",      value: emp.status || "Active",                color: isActive ? "#16a34a" : "#d97706", border: isActive ? "#16a34a" : "#d97706" },
             ].map((s) => (
-              <Grid item xs={4} key={s.label}>
-                <Paper elevation={0} sx={{ p: { xs: 1.25, md: 1.5 }, borderRadius: 2.5, border: "1px solid #E2E8F0", borderTop: `3px solid ${s.border}`, textAlign: "center" }}>
+              <Grid size={4} key={s.label}>
+                <Paper elevation={0} sx={{ p: { xs: 1.25, md: 1.5 }, borderRadius: 1, border: "1px solid #E2E8F0", borderTop: `3px solid ${s.border}`, textAlign: "center" }}>
                   <Typography sx={{ fontWeight: 800, color: s.color, lineHeight: 1.1, fontSize: { xs: 13, sm: 15, md: 17 } }}>{s.value}</Typography>
                   <Typography sx={{ color: "#94a3b8", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.5px", mt: 0.5, fontSize: { xs: 8.5, sm: 9, md: 9.5 } }}>{s.label}</Typography>
                 </Paper>
@@ -1546,7 +1566,7 @@ function ViewProfileDialog({ open, employee, onClose, onEdit, canModifyEmployees
 
           <Paper elevation={0} sx={{ px: { xs: 1.75, md: 2 }, py: 1.5, borderRadius: 2.5, border: "1px solid #E2E8F0", background: "#fff" }}>
             <Typography sx={{ fontSize: { xs: 9.5, md: 10.5 }, fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "1.2px", mb: 1 }}>Employment Details</Typography>
-            <InfoRow icon={<BusinessIcon />}      label="Company"         value={co.label} />
+            <InfoRow icon={<BusinessIcon />}      label="Company"         value={companyName} />
             <InfoRow icon={<WorkIcon />}          label="Department"      value={emp.department} />
             <InfoRow icon={<BadgeIcon />}          label="Designation"     value={emp.designation} />
             <InfoRow icon={<CalendarTodayIcon />}  label="Date of Joining" value={emp.joiningDate ? new Date(emp.joiningDate).toLocaleDateString("en-IN",{day:"numeric",month:"long",year:"numeric"}) : ""} />
@@ -1581,18 +1601,18 @@ function ViewProfileDialog({ open, employee, onClose, onEdit, canModifyEmployees
             </Paper>
           )}
 
-          <Box sx={{ background: "linear-gradient(135deg,#4F46E5,#1E1B4B)", borderRadius: 3, p: { xs: 2, md: 2.5 }, textAlign: "center" }}>
+          <Box sx={{ background: "linear-gradient(135deg,#F0F9FF,#E0F2FE)", border: "1px solid #BAE6FD", borderRadius: "16px", p: { xs: 2, md: 2.5 }, textAlign: "center" }}>
             <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 1, mb: 0.75 }}>
-              <EngineeringIcon sx={{ color: "#fff", fontSize: { xs: 15, md: 18 } }} />
-              <Typography sx={{ fontWeight: 800, color: "#fff", letterSpacing: "2px", fontSize: { xs: 11.5, md: 14 } }}>C-TECH ENGINEERING</Typography>
+              <EngineeringIcon sx={{ color: "#0284C7", flexShrink: 0, fontSize: { xs: 15, md: 18 } }} />
+              <Typography sx={{ fontWeight: 800, color: "#075985", lineHeight: 1.5, fontSize: { xs: 12, md: 14 } }}>C-Tech Engineering &amp; Construction (P) Limited</Typography>
             </Box>
-            <Box sx={{ width: 36, height: 1, background: "rgba(255,255,255,0.2)", mx: "auto", my: 1 }} />
-            <Typography sx={{ color: "rgba(255,255,255,0.45)", letterSpacing: "1.5px", fontSize: { xs: 9, md: 10 } }}>BUILDING TRUST. DELIVERING EXCELLENCE.</Typography>
+            <Box sx={{ width: 36, height: 2, borderRadius: 1, background: "#38BDF8", mx: "auto", my: 1 }} />
+            <Typography sx={{ color: "#0369A1", fontWeight: 600, letterSpacing: "0.8px", fontSize: { xs: 9, md: 10 } }}>BUILDING TRUST. DELIVERING EXCELLENCE.</Typography>
           </Box>
         </Box>
       </DialogContent>
 
-      <DialogActions sx={{ px: { xs: 2, md: 2.5 }, py: { xs: 1.75, md: 2 }, borderTop: "1px solid #F1F5F9", gap: 1 }}>
+      <DialogActions sx={{ px: { xs: 2, md: 2.5 }, py: { xs: 1.75, md: 2 }, borderTop: "1px solid #E0F2FE", background: "#fff", flexShrink: 0, gap: 1 }}>
         <Button variant="outlined" onClick={onClose} size={isMobile ? "small" : "medium"}
           sx={{ borderColor: "#E2E8F0", color: "#475569", fontSize: { xs: 12, md: 14 } }}>Close</Button>
         {canModifyEmployees && (

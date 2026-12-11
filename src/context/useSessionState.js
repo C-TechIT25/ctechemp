@@ -39,9 +39,11 @@ export function useRefreshOnReturn(refresh) {
     const run = () => { if (document.visibilityState === 'visible') latest.current(); };
     window.addEventListener('online', run);
     window.addEventListener('focus', run);
+    document.addEventListener('visibilitychange', run);
     return () => {
       window.removeEventListener('online', run);
       window.removeEventListener('focus', run);
+      document.removeEventListener('visibilitychange', run);
     };
   }, []);
 }

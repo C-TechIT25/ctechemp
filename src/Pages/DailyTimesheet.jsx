@@ -377,34 +377,39 @@ const TimesheetPage = () => {
     if (!user?.uid) return;
 
     try {
-      const userRef = doc(db, 'users', user.uid);
-      const snap = await getDoc(userRef);
+      // Resolve both sources together. The backend profile owns the canonical
+      // employee ID used by the timesheets table; Firebase UID is not an emp ID.
+      const profilePromise = user.email
+        ? fetch(`${API_BASE_URL}profile/${encodeURIComponent(user.email)}`, { cache: 'no-store' })
+            .then(async (response) => response.ok ? response.json() : null)
+            .catch((profileError) => {
+              console.error('Failed to fetch employee profile:', profileError);
+              return null;
+            })
+        : Promise.resolve(null);
+      const userPromise = getDoc(doc(db, 'users', user.uid)).catch((userError) => {
+        console.error('Failed to fetch Firebase user:', userError);
+        return null;
+      });
 
-      if (snap.exists()) {
-        const userData = snap.data();
-        const displayName = userData.name || userData.employee_name || user.displayName || user.email || 'User';
+      const [profileResult, snap] = await Promise.all([profilePromise, userPromise]);
+      const profile = profileResult?.data || profileResult?.profile || profileResult || {};
+      const userData = snap?.exists?.() ? snap.data() : {};
+      const resolvedEmpId =
+        profile.emp_id || profile.empId || profile.employeeId ||
+        userData.emp_id || userData.empId || userData.employeeId;
+      const displayName =
+        profile.employee_name || profile.name ||
+        userData.employee_name || userData.name ||
+        user.displayName || user.email || 'User';
 
-        setEmpId(userData.empId || userData.emp_id || userData.employeeId || userData.uid);
-        setEmployeeName(displayName);
-        showToast(`Welcome ${displayName}`, 'success');
-
-        if (user.email) {
-          try {
-            const encodedEmail = encodeURIComponent(user.email);
-            const response = await fetch(`${API_BASE_URL}profile/${encodedEmail}`);
-
-            if (response.ok) {
-              const result = await response.json();
-              const profileName = result?.data?.employee_name;
-
-              if (profileName) {
-                setEmployeeName(profileName);
-              }
-            }
-          } catch (profileError) {
-            console.error('Failed to fetch employee profile name:', profileError);
-          }
-        }
+      setEmployeeName(displayName);
+      if (resolvedEmpId) {
+        setEmpId(String(resolvedEmpId).trim());
+        setError('');
+      } else {
+        setEmpId('');
+        setError('Employee ID was not found for this account. Please contact the administrator.');
       }
     } catch (err) {
       console.error('Failed to fetch employee ID:', err);
@@ -417,13 +422,13 @@ const TimesheetPage = () => {
 
     setLoading(true);
     try {
-      const response = await fetch(`${API_BASE_URL}timesheets/employee/${empId}`);
+      const response = await fetch(`${API_BASE_URL}timesheets/employee/${empId}`, { cache: 'no-store' });
 
       if (response.ok) {
-        const data = await response.json();
+        const result = await response.json();
+        const data = Array.isArray(result) ? result : (result.timesheets || result.data || []);
         setTimesheets(data);
         checkTodayTimesheetStatus(data);
-        showToast(`Loaded ${data.length} timesheet entries`, 'success');
       } else {
         const errorData = await response.json();
         showToast(errorData.error || 'Failed to fetch timesheets', 'error');
@@ -704,7 +709,7 @@ const TimesheetPage = () => {
 
       const timesheetInterval = setInterval(() => {
         fetchTimesheets();
-      }, 30 * 60 * 1000);
+      }, 30 * 1000);
 
       const notificationInterval = setInterval(syncNotifications, 5 * 60 * 1000);
 
@@ -1025,15 +1030,30 @@ const TimesheetPage = () => {
       });
 
       if (response.ok) {
-        const data = await response.json();
+        const result = await response.json();
+        const savedTimesheet = result?.data || result?.timesheet || result;
         showToast(dialogMode === 'edit' ? 'Timesheet updated successfully!' : 'Timesheet added successfully!', 'success');
         if (dialogMode === 'add') clearSavedDraft();
         handleCloseDialog();
-        fetchTimesheets();
+
+        // Reflect successful writes immediately; revalidate in the background
+        // so the UI never depends on a second request to show the saved row.
+        setTimesheets((current) => {
+          if (dialogMode === 'edit' && editingTimesheet) {
+            return current.map((item) => item.id === editingTimesheet.id
+              ? { ...item, ...payload, ...savedTimesheet, id: editingTimesheet.id }
+              : item);
+          }
+          const newEntry = { ...payload, ...savedTimesheet };
+          return current.some((item) => item.id && item.id === newEntry.id)
+            ? current
+            : [newEntry, ...current];
+        });
+        void fetchTimesheets();
 
         if (dateStr === format(new Date(), 'yyyy-MM-dd')) {
           fetchNotifications();
-          checkTodayTimesheetStatus([...timesheets, data]);
+          checkTodayTimesheetStatus([...timesheets, { ...payload, ...savedTimesheet }]);
           setCriticalAlertVisible(false);
         }
       } else {
@@ -1058,8 +1078,9 @@ const TimesheetPage = () => {
 
       if (response.ok) {
         showToast('Timesheet deleted successfully!', 'success');
+        setTimesheets((current) => current.filter((item) => item.id !== timesheetToDelete.id));
         setTimesheetToDelete(null);
-        fetchTimesheets();
+        void fetchTimesheets();
       } else {
         const errorData = await response.json();
         showToast(errorData.error || 'Failed to delete timesheet', 'error');

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   TextField,
   Button,
@@ -191,13 +191,14 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const loginInProgress = useRef(false);
   const navigate = useNavigate();
   const { user, role, loading: authLoading, authInitialized } = useAuth();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
 
   useEffect(() => {
-    if (!authInitialized || authLoading || !user) return;
+    if (!authInitialized || authLoading || !user || loginInProgress.current) return;
 
     navigate(["Admin", "SuperAdmin"].includes(role) ? "/admin/users" : "/employee/daily-timesheet", {
       replace: true,
@@ -229,6 +230,7 @@ export default function Login() {
 
   const handleLogin = async (e) => {
     e.preventDefault();
+    loginInProgress.current = true;
     setLoading(true);
     setError("");
 
@@ -245,6 +247,7 @@ export default function Login() {
 
       // Check if user account is inactive
       if (userData.status === "inactive") {
+        loginInProgress.current = false;
         setLoading(false);
         setError(
           "Your account is inactive. Please contact the administrator to activate your account."
@@ -258,16 +261,15 @@ export default function Login() {
       // real authenticated session; never store the password or ID token here.
       saveAuthDetails(user, userData);
 
-      setLoading(false);
-
-      // Redirect based on role
-      if (["Admin", "SuperAdmin"].includes(userData.role)) {
-        navigate("/admin/users", { replace: true });
-      } else {
-        navigate("/employee/daily-timesheet", { replace: true });
-      }
+      // Perform one full reload after a new login. This lets Firebase restore
+      // the persisted session before profile/timesheet requests begin.
+      const destination = ["Admin", "SuperAdmin"].includes(userData.role)
+        ? "/admin/users"
+        : "/employee/daily-timesheet";
+      window.location.replace(destination);
 
     } catch (err) {
+      loginInProgress.current = false;
       setLoading(false);
       setError(
         err.code === 'auth/invalid-email' ? 'Please enter a valid email address' :

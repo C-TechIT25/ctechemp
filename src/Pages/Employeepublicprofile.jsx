@@ -237,6 +237,9 @@ export default function Employeepublicprofile() {
 function ProfilePage({ emp, cfg }) {
   const experience     = calcExperience(emp.joiningDate);
   const experienceFull = calcExperienceFull(emp.joiningDate);
+  const companyName    = emp.company === "C-Tech"
+    ? "C-Tech Engineering & Construction (P) Limited"
+    : cfg.companyLabel;
   const isActive       = emp.status === "Active";
   const [openPhoto, setOpenPhoto] = useState(false);
 
@@ -513,6 +516,7 @@ function ProfilePage({ emp, cfg }) {
 
           {/* ── Section: Employment ── */}
           <SectionCard title="Employment" icon={<WorkIcon />} cfg={cfg} className="info-section">
+            <InfoRow icon={<BusinessIcon />}      label="Company Name" value={companyName}      cfg={cfg} />
             <InfoRow icon={<WorkIcon />}          label="Department"   value={emp.department}  cfg={cfg} />
             <InfoRow icon={<BadgeIcon />}          label="Designation"  value={emp.designation} cfg={cfg} />
             <InfoRow icon={<CalendarTodayIcon />}  label="Date of Joining" cfg={cfg}

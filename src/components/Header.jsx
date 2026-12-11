@@ -98,7 +98,7 @@ export default function Header({ onMenuClick }) {
     if (statusCheck.current) return statusCheck.current;
     const startedAt = Date.now();
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 15000);
+    const timeoutId = setTimeout(() => controller.abort(), 6000);
     statusCheck.current = (async () => {
       try {
         const email = auth.currentUser?.email;
@@ -113,7 +113,7 @@ export default function Header({ onMenuClick }) {
         // A newer successful application request outweighs an older failed probe.
         if (lastHealthyAt.current <= startedAt) {
           statusFailures.current += 1;
-          setApiStatus(statusFailures.current >= 2 ? 'offline' : 'checking');
+          setApiStatus(statusFailures.current >= 3 ? 'offline' : 'checking');
         }
       } finally {
         clearTimeout(timeoutId);
@@ -285,7 +285,7 @@ export default function Header({ onMenuClick }) {
 
   useEffect(() => {
     checkApiStatus();
-    const interval = setInterval(checkApiStatus, 30000);
+    const interval = setInterval(checkApiStatus, 10000);
     const onResponse = (event) => {
       if (event.detail.status < 500) {
         lastHealthyAt.current = Date.now();
@@ -296,14 +296,20 @@ export default function Header({ onMenuClick }) {
     };
     const onOffline = () => setApiStatus('offline');
     window.addEventListener('api:response', onResponse);
-    window.addEventListener('api:failure', checkApiStatus);
+    const onFailure = () => {
+      if (navigator.onLine && statusFailures.current < 2) {
+        setApiStatus('checking');
+        setTimeout(checkApiStatus, 1000);
+      }
+    };
+    window.addEventListener('api:failure', onFailure);
     window.addEventListener('online', checkApiStatus);
     window.addEventListener('focus', checkApiStatus);
     window.addEventListener('offline', onOffline);
     return () => {
       clearInterval(interval);
       window.removeEventListener('api:response', onResponse);
-      window.removeEventListener('api:failure', checkApiStatus);
+      window.removeEventListener('api:failure', onFailure);
       window.removeEventListener('online', checkApiStatus);
       window.removeEventListener('focus', checkApiStatus);
       window.removeEventListener('offline', onOffline);
