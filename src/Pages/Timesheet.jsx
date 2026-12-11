@@ -192,6 +192,14 @@ const StatTile = ({ label, value, color, icon }) => (
   </Box>
 );
 
+const formatCompactHours = (value) => {
+  const hours = Number(value) || 0;
+  if (Math.abs(hours) >= 1000) {
+    return `${(hours / 1000).toFixed(1).replace(/\.0$/, '')}k h`;
+  }
+  return `${hours.toFixed(1)}h`;
+};
+
 // Status (remark) / work-mode color maps — drive chip colors consistently.
 const getStatusColor = (status) => {
   const s = status?.toLowerCase() || '';
@@ -1268,9 +1276,9 @@ export default function Timesheet() {
             <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))', xl: 'repeat(6, minmax(0, 1fr))' }, minWidth: 0 }}>
               <StatTile label="Total employees" value={stats.uniqueEmployees} color={COLORS.primary} icon={<Groups fontSize="small" />} />
               <StatTile label="Total entries" value={timesheets.length} color={COLORS.info} icon={<CalendarMonth fontSize="small" />} />
-              <StatTile label="Working Hours" value={`${stats.totalWorkingHours.toFixed(1)}h`} color={COLORS.primary} icon={<AccessTimeIcon fontSize="small" />} />
-              <StatTile label="OT Hours" value={`${stats.totalOTHours.toFixed(1)}h`} color={COLORS.orange} icon={<AccessTimeIcon fontSize="small" />} />
-              <StatTile label="Total Hours" value={`${stats.totalHours.toFixed(1)}h`} color={COLORS.success} icon={<TrendingUp fontSize="small" />} />
+              <StatTile label="Working Hours" value={formatCompactHours(stats.totalWorkingHours)} color={COLORS.primary} icon={<AccessTimeIcon fontSize="small" />} />
+              <StatTile label="OT Hours" value={formatCompactHours(stats.totalOTHours)} color={COLORS.orange} icon={<AccessTimeIcon fontSize="small" />} />
+              <StatTile label="Total Hours" value={formatCompactHours(stats.totalHours)} color={COLORS.success} icon={<TrendingUp fontSize="small" />} />
               <StatTile label="Pending approval" value={stats.pendingApprovals} color={stats.pendingApprovals > 0 ? COLORS.warning : COLORS.success} icon={<Warning fontSize="small" />} />
             </Box>
           </Box>

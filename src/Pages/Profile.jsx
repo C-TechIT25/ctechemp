@@ -156,12 +156,12 @@ const RadialProgress = ({ value = 0, size = 108, stroke = 11, color = COLORS.pri
 };
 
 const StatTile = ({ label, value, color, icon }) => (
-  <Box sx={{ p: 1.5, borderRadius: '14px', bgcolor: alpha(color, 0.06), borderLeft: `3px solid ${color}`, minWidth: 130, flex: 1 }}>
-    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-      <Typography sx={{ fontWeight: 800, fontSize: '1.05rem', color }} noWrap>
+  <Box sx={{ p: 2.25, borderRadius: '16px', background: `linear-gradient(135deg, #fff, ${alpha(color, 0.05)})`, border: `1px solid ${COLORS.border}`, minWidth: 0, minHeight: 112, boxSizing: 'border-box' }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
+      <Typography sx={{ fontWeight: 800, fontSize: '1.4rem', color: COLORS.ink, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere', minWidth: 0 }}>
         <Display>{value}</Display>
       </Typography>
-      <Box sx={{ color, opacity: 0.85, display: 'flex' }}>{icon}</Box>
+      <Box sx={{ color, bgcolor: alpha(color, 0.10), borderRadius: '12px', width: 40, height: 40, flexShrink: 0, alignItems: 'center', justifyContent: 'center', display: 'flex' }}>{icon}</Box>
     </Box>
     <Typography variant="caption" sx={{ color: COLORS.muted, fontWeight: 500 }}>
       {label}
@@ -588,7 +588,7 @@ export default function Profile() {
                   )}
 
                   {!isAdmin && (
-                    <Typography variant="caption" sx={{ color: COLORS.faint, display: 'block', mt: 2 }}>
+                    <Typography variant="caption" sx={{ color: COLORS.faint, display: 'block', mt: 3 }}>
                       Profile photo can only be changed by an admin.
                     </Typography>
                   )}
@@ -611,7 +611,7 @@ export default function Profile() {
                   <Stack direction="row" spacing={1.25} sx={{ mt: 2.5, flexWrap: 'wrap', gap: 1.25 }}>
                     <Chip icon={<BadgeIcon />} label={`ID: ${profile.emp_id || 'N/A'}`} variant="outlined" sx={{ borderColor: alpha(COLORS.primary, 0.3), color: COLORS.primary, fontWeight: 600, '& .MuiChip-icon': { color: COLORS.primary } }} />
                     <Chip icon={<WorkIcon />} label={profile.designation || 'N/A'} variant="outlined" sx={{ borderColor: alpha(COLORS.primary, 0.3), color: COLORS.primary, fontWeight: 600, '& .MuiChip-icon': { color: COLORS.primary } }} />
-                    <Chip icon={<BusinessIcon />} label={profile.department || 'N/A'} variant="outlined" sx={{ borderColor: alpha(COLORS.primary, 0.3), color: COLORS.primary, fontWeight: 600, '& .MuiChip-icon': { color: COLORS.primary } }} />
+                    {/* <Chip icon={<BusinessIcon />} label={profile.department || 'N/A'} variant="outlined" sx={{ borderColor: alpha(COLORS.primary, 0.3), color: COLORS.primary, fontWeight: 600, '& .MuiChip-icon': { color: COLORS.primary } }} /> */}
                   </Stack>
                 </Box>
               </Grid>
@@ -620,10 +620,12 @@ export default function Profile() {
               <Grid item xs={12} md={3}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, justifyContent: { xs: 'center', md: 'flex-end' }, flexWrap: 'wrap'}}>
                   <RadialProgress value={completeness} color={COLORS.primary} />
-                  <Stack spacing={1} sx={{ minWidth: 130 }}>
+                  <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', minWidth: { xs: '100%', sm: 400, md: 700 } }}>
                     <StatTile label="Total hours" value={profile.total_hours || 0} color={COLORS.info} icon={<AccessTimeIcon fontSize="small" />} />
                     <StatTile label="Joined" value={formatDate(profile.date_of_joining)} color={COLORS.success} icon={<CalendarIcon fontSize="small" />} />
-                  </Stack>
+                    <StatTile label="Work Shift" value={profile.workShift || profile.work_shift || '8:30 AM - 6:00 PM'} color={COLORS.warning} icon={<AccessTimeIcon fontSize="small" />} />
+                    <StatTile label="Department" value={profile.department || 'N/A'} color={COLORS.primary} icon={<BusinessIcon fontSize="small" />} />
+                  </Box>
                 </Box>
               </Grid>
             </Grid>
@@ -656,7 +658,7 @@ export default function Profile() {
                       { label: 'Joining date', value: formatDate(profile.date_of_joining), icon: <CalendarIcon /> },
                       { label: 'Work mode', value: profile.work_mode, icon: <WorkIcon /> },
                     ].map((item, index) => (
-                      <Grid item xs={12} sm={6} key={index}width={'30%'}>
+                      <Grid item xs={12} sm={6} key={index}width={'32.5%'}>
                         <FieldBox {...item} />
                       </Grid>
                     ))}
@@ -690,7 +692,7 @@ export default function Profile() {
                       { label: 'Total hours', value: `${profile.total_hours || 0} hours`, icon: <AccessTimeIcon /> },
                       { label: 'Employment status', value: 'Active', icon: <CheckCircleIcon />, color: COLORS.success },
                     ].map((item, index) => (
-                      <Grid item xs={12} sm={6} key={index}width={'30%'}>
+                      <Grid item xs={12} sm={6} key={index}width={'32.5%'}>
                         <FieldBox {...item} />
                       </Grid>
                     ))}

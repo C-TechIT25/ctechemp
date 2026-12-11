@@ -252,12 +252,12 @@ const RadialProgress = ({ value = 0, size = 116, stroke = 12, color = COLORS.pri
 };
 
 const StatTile = ({ label, value, color, icon }) => (
-  <Box sx={{ p: 1.75, borderRadius: '14px', bgcolor: alpha(color, 0.06), borderLeft: `3px solid ${color}`, minWidth: 132, flex: 1 }}>
-    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-      <Typography sx={{ fontWeight: 800, fontSize: '1.45rem', color }}>
+  <Box sx={{ p: 2.25, borderRadius: '16px', background: `linear-gradient(135deg, #fff, ${alpha(color, 0.05)})`, border: `1px solid ${COLORS.border}`, minWidth: 0, minHeight: 112, boxSizing: 'border-box' }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
+      <Typography sx={{ fontWeight: 800, fontSize: '1.4rem', color: COLORS.ink, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere', minWidth: 0 }}>
         <Display>{value}</Display>
       </Typography>
-      <Box sx={{ color, opacity: 0.85, display: 'flex' }}>{icon}</Box>
+      <Box sx={{ color, bgcolor: alpha(color, 0.10), borderRadius: '12px', width: 40, height: 40, flexShrink: 0, alignItems: 'center', justifyContent: 'center', display: 'flex' }}>{icon}</Box>
     </Box>
     <Typography variant="caption" sx={{ color: COLORS.muted, fontWeight: 500 }}>
       {label}
@@ -293,6 +293,14 @@ const createEmptyTimesheetForm = () => ({
 });
 
 const DRAFT_STORAGE_PREFIX = 'ctechemp:daily-timesheet-draft:v1';
+
+const formatCompactHours = (value) => {
+  const hours = Number(value) || 0;
+  if (Math.abs(hours) >= 1000) {
+    return `${(hours / 1000).toFixed(1).replace(/\.0$/, '')}k h`;
+  }
+  return `${hours.toFixed(1)}h`;
+};
 
 const TimesheetPage = () => {
   const theme = useTheme();
@@ -1379,12 +1387,12 @@ const TimesheetPage = () => {
 
             <Box sx={{ flexGrow: 1 }} />
 
-            <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', flex: 1, minWidth: 280 }}>
+            <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))', xl: 'repeat(5, minmax(0, 1fr))' }, flex: 1, minWidth: { xs: '100%', md: '70%' } }}>
               <StatTile label="Total entries" value={filteredTimesheets.length} color={COLORS.primary} icon={<CalendarIcon fontSize="small" />} />
-              <StatTile label="Working Hours" value={stats.totalWorkingHours.toFixed(1)} color={COLORS.info} icon={<AccessTimeIcon fontSize="small" />} />
-              <StatTile label="OT Hours" value={stats.totalOTHours.toFixed(1)} color={COLORS.orange} icon={<TimerIcon fontSize="small" />} />
-              <StatTile label="Total Hours" value={stats.totalHours.toFixed(1)} color={COLORS.success} icon={<CheckCircleIcon fontSize="small" />} />
-              <StatTile label="Avg. hours / day" value={stats.avgHours.toFixed(1)} color={COLORS.warning} icon={<TimerIcon fontSize="small" />} />
+              <StatTile label="Working Hours" value={formatCompactHours(stats.totalWorkingHours)} color={COLORS.info} icon={<AccessTimeIcon fontSize="small" />} />
+              <StatTile label="OT Hours" value={formatCompactHours(stats.totalOTHours)} color={COLORS.orange} icon={<TimerIcon fontSize="small" />} />
+              <StatTile label="Total Hours" value={formatCompactHours(stats.totalHours)} color={COLORS.success} icon={<CheckCircleIcon fontSize="small" />} />
+              <StatTile label="Avg. hours / day" value={formatCompactHours(stats.avgHours)} color={COLORS.warning} icon={<TimerIcon fontSize="small" />} />
             </Box>
           </Box>
         </Surface>
