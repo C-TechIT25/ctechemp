@@ -194,12 +194,12 @@ const RadialProgress = ({ value = 0, size = 116, stroke = 12, color = COLORS.pri
 };
 
 const StatTile = ({ label, value, color, icon }) => (
-  <Box sx={{ p: 1.75, borderRadius: '14px', bgcolor: alpha(color, 0.06), borderLeft: `3px solid ${color}`, minWidth: 132, flex: 1 }}>
-    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-      <Typography sx={{ fontWeight: 800, fontSize: '1.45rem', color }}>
+  <Box sx={{ p: 2.25, borderRadius: '16px', background: `linear-gradient(135deg, #fff, ${alpha(color, 0.05)})`, border: `1px solid ${COLORS.border}`, minWidth: 0, minHeight: 112, boxSizing: 'border-box' }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, flexWrap: 'wrap' }}>
+      <Typography sx={{ fontWeight: 800, fontSize: '1.4rem', color: COLORS.ink, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere', minWidth: 0 }}>
         <Display>{value}</Display>
       </Typography>
-      <Box sx={{ color, opacity: 0.85, display: 'flex' }}>{icon}</Box>
+      <Box sx={{ color, bgcolor: alpha(color, 0.10), borderRadius: '12px', width: 40, height: 40, flexShrink: 0, alignItems: 'center', justifyContent: 'center', display: 'flex' }}>{icon}</Box>
     </Box>
     <Typography variant="caption" sx={{ color: COLORS.muted, fontWeight: 500 }}>
       {label}
@@ -258,6 +258,7 @@ const NotificationsPage = () => {
   const [error, setError] = useState('');
   const [selectedTab, setSelectedTab] = useState(0);
   const [selectedNotifications, setSelectedNotifications] = useState([]);
+  const [bulkProcessing, setBulkProcessing] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterMenuAnchor, setFilterMenuAnchor] = useState(null);
   const [bulkActionMenuAnchor, setBulkActionMenuAnchor] = useState(null);
@@ -578,14 +579,60 @@ const NotificationsPage = () => {
     try {
       switch (action) {
         case 'mark_read':
-          await Promise.all(selectedNotifications.map((id) => markAsRead(id)));
-          toast.success(`${selectedNotifications.length} notifications marked as read`);
-          break;
+        case 'mark_unread': {
+          const ids = [...selectedNotifications];
+          const selectedSet = new Set(ids);
+          const isRead = action === 'mark_read';
+          const originalReadState = new Map(
+            notifications.filter((item) => selectedSet.has(item.id)).map((item) => [item.id, item.is_read]),
+          );
+          const optimisticNotifications = notifications.map((item) =>
+            selectedSet.has(item.id) ? { ...item, is_read: isRead } : item,
+          );
 
-        case 'mark_unread':
-          await Promise.all(selectedNotifications.map((id) => markAsUnread(id)));
-          toast.success(`${selectedNotifications.length} notifications marked as unread`);
+          // Update the entire list once so the action feels instant even when
+          // many backend requests are still syncing.
+          setNotifications(optimisticNotifications);
+          calculateStats(optimisticNotifications);
+          setSelectedNotifications([]);
+          setBulkActionMenuAnchor(null);
+          setBulkProcessing(true);
+          notifyBadgeChanged();
+
+          const failedIds = [];
+          const endpoint = isRead ? 'read' : 'unread';
+          const batchSize = 8;
+          for (let index = 0; index < ids.length; index += batchSize) {
+            const batch = ids.slice(index, index + batchSize);
+            const results = await Promise.allSettled(batch.map(async (id) => {
+              const response = await fetchWithFirebaseAuth(user, `${API_BASE_URL}notifications/${id}/${endpoint}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ empId, userRole }),
+              });
+              if (!response.ok) throw new Error(`Request failed with ${response.status}`);
+            }));
+            results.forEach((result, resultIndex) => {
+              if (result.status === 'rejected') failedIds.push(batch[resultIndex]);
+            });
+          }
+
+          if (failedIds.length > 0) {
+            const failedSet = new Set(failedIds);
+            setNotifications((current) => {
+              const corrected = current.map((item) => failedSet.has(item.id)
+                ? { ...item, is_read: originalReadState.get(item.id) }
+                : item);
+              calculateStats(corrected);
+              return corrected;
+            });
+            toast.warning(`${ids.length - failedIds.length} updated; ${failedIds.length} could not be updated`);
+          } else {
+            toast.success(`${ids.length} notifications marked as ${isRead ? 'read' : 'unread'}`);
+          }
+          setBulkProcessing(false);
           break;
+        }
 
         case 'delete':
           setDeleteDialogOpen(true);
@@ -602,6 +649,7 @@ const NotificationsPage = () => {
     } catch (err) {
       console.error('Error:', err);
       toast.error('Failed to perform bulk action');
+      setBulkProcessing(false);
     }
   };
 
@@ -895,7 +943,7 @@ const NotificationsPage = () => {
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 3.5, flexWrap: 'wrap', mb: 3 }}>
             <RadialProgress value={readRate} color={COLORS.primary} />
 
-            <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', flex: 1, minWidth: 280 }}>
+            <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))', xl: 'repeat(5, minmax(0, 1fr))' }, flex: 1, minWidth: { xs: '100%', md: 0 } }}>
               <StatTile label="Total" value={stats.total} color={COLORS.primary} icon={<NotificationsIcon fontSize="small" />} />
               <StatTile label="Unread" value={stats.unread} color={COLORS.warning} icon={<NotificationsActiveIcon fontSize="small" />} />
               <StatTile label="Today" value={stats.today} color={COLORS.info} icon={<AccessTimeIcon fontSize="small" />} />
@@ -978,7 +1026,7 @@ const NotificationsPage = () => {
         {/* Bulk Actions Menu */}
         <Menu anchorEl={bulkActionMenuAnchor} open={Boolean(bulkActionMenuAnchor)} onClose={() => setBulkActionMenuAnchor(null)} PaperProps={{ sx: { borderRadius: '14px' } }}>
           {bulkActions.map((action) => (
-            <MenuItem key={action.action} onClick={() => handleBulkAction(action.action)} sx={{ color: action.color || COLORS.ink, py: 1.5 }}>
+            <MenuItem key={action.action} disabled={bulkProcessing} onClick={() => handleBulkAction(action.action)} sx={{ color: action.color || COLORS.ink, py: 1.5 }}>
               <ListItemIcon>{React.cloneElement(action.icon, { fontSize: 'small', sx: { color: action.color ? COLORS.danger : COLORS.muted } })}</ListItemIcon>
               <ListItemText>{action.label}</ListItemText>
             </MenuItem>

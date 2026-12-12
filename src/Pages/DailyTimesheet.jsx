@@ -306,7 +306,7 @@ const TimesheetPage = () => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
 
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -384,6 +384,8 @@ const TimesheetPage = () => {
   const fetchEmpId = async () => {
     if (!user?.uid) return;
 
+    let employeeResolved = false;
+
     try {
       // Resolve both sources together. The backend profile owns the canonical
       // employee ID used by the timesheets table; Firebase UID is not an emp ID.
@@ -413,6 +415,7 @@ const TimesheetPage = () => {
 
       setEmployeeName(displayName);
       if (resolvedEmpId) {
+        employeeResolved = true;
         setEmpId(String(resolvedEmpId).trim());
         setError('');
       } else {
@@ -422,35 +425,42 @@ const TimesheetPage = () => {
     } catch (err) {
       console.error('Failed to fetch employee ID:', err);
       showToast('Failed to load user data', 'error');
+    } finally {
+      if (!employeeResolved) setLoading(false);
     }
   };
 
-  const fetchTimesheets = async () => {
+  const fetchTimesheets = async ({ background = false } = {}) => {
     if (!empId) return;
 
-    setLoading(true);
+    const showInitialLoader = !background && timesheets.length === 0;
+    if (showInitialLoader) setLoading(true);
     try {
       const response = await fetch(`${API_BASE_URL}timesheets/employee/${empId}`, { cache: 'no-store' });
 
       if (response.ok) {
         const result = await response.json();
         const data = Array.isArray(result) ? result : (result.timesheets || result.data || []);
-        setTimesheets(data);
+        setTimesheets((current) => JSON.stringify(current) === JSON.stringify(data) ? current : data);
         checkTodayTimesheetStatus(data);
       } else {
         const errorData = await response.json();
-        showToast(errorData.error || 'Failed to fetch timesheets', 'error');
-        setError(errorData.error || 'Failed to fetch timesheets');
+        if (!background) {
+          showToast(errorData.error || 'Failed to fetch timesheets', 'error');
+          setError(errorData.error || 'Failed to fetch timesheets');
+        }
       }
     } catch (err) {
-      showToast('Network error. Please try again.', 'error');
-      setError('Network error. Please try again.');
+      if (!background) {
+        showToast('Network error. Please try again.', 'error');
+        setError('Network error. Please try again.');
+      }
     } finally {
-      setLoading(false);
+      if (showInitialLoader) setLoading(false);
     }
   };
 
-  useRefreshOnReturn(fetchTimesheets);
+  useRefreshOnReturn(() => fetchTimesheets({ background: true }));
 
   const checkTodayTimesheetStatus = (timesheetData) => {
     const today = format(new Date(), 'yyyy-MM-dd');
@@ -707,7 +717,7 @@ const TimesheetPage = () => {
 
   useEffect(() => {
     if (empId) {
-      fetchTimesheets();
+      fetchTimesheets({ background: false });
       const syncNotifications = async () => {
         await reconcileMissingTimesheetNotifications();
         await fetchNotifications();
@@ -716,7 +726,7 @@ const TimesheetPage = () => {
       syncNotifications();
 
       const timesheetInterval = setInterval(() => {
-        fetchTimesheets();
+        fetchTimesheets({ background: true });
       }, 30 * 1000);
 
       const notificationInterval = setInterval(syncNotifications, 5 * 60 * 1000);

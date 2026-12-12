@@ -318,7 +318,7 @@ const Todo = () => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const { user } = useAuth();
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -410,6 +410,7 @@ const Todo = () => {
       return;
     }
 
+    let employeeResolved = false;
     try {
       const userRef = doc(db, 'users', user.uid);
       const snap = await getDoc(userRef);
@@ -425,6 +426,7 @@ const Todo = () => {
 
           if (response.ok) {
             const data = await response.json();
+            employeeResolved = true;
             setEmpId(data.id);
           } else if (response.status === 404) {
             const createResponse = await fetch(`${API_BASE_URL}todos/create-employee`, {
@@ -440,6 +442,7 @@ const Todo = () => {
 
             if (createResponse.ok) {
               const newEmployee = await createResponse.json();
+              employeeResolved = true;
               setEmpId(newEmployee.id);
             } else {
               setError('Unable to resolve your employee account. Please try again.');
@@ -457,31 +460,34 @@ const Todo = () => {
     } catch (err) {
       console.error('Failed to fetch from Firestore:', err);
       setError('Unable to resolve your employee account. Please try again.');
+    } finally {
+      if (!employeeResolved) setLoading(false);
     }
   };
 
   // Fetch all todos
-  const fetchTodos = async () => {
+  const fetchTodos = async ({ background = false } = {}) => {
     if (!empId || empId === '') return;
 
-    setLoading(true);
+    const showInitialLoader = !background && todos.length === 0;
+    if (showInitialLoader) setLoading(true);
     try {
-      const response = await fetch(`${API_BASE_URL}todos/employee/${empId}`);
+      const response = await fetch(`${API_BASE_URL}todos/employee/${empId}`, { cache: 'no-store' });
 
       if (response.ok) {
         const data = await response.json();
-        setTodos(data);
+        setTodos((current) => JSON.stringify(current) === JSON.stringify(data) ? current : data);
         fetchStats(data);
       } else {
         const errorText = await response.text();
         console.error('Failed to fetch todos:', errorText);
-        setError('Failed to fetch todos');
+        if (!background) setError('Failed to fetch todos');
       }
     } catch (err) {
       console.error('Network error:', err);
-      setError('Network error. Please try again.');
+      if (!background) setError('Network error. Please try again.');
     } finally {
-      setLoading(false);
+      if (showInitialLoader) setLoading(false);
     }
   };
 
@@ -528,10 +534,10 @@ const Todo = () => {
   }, [user?.uid]);
 
   useEffect(() => {
-    if (empId && empId !== '') fetchTodos();
+    if (empId && empId !== '') fetchTodos({ background: false });
   }, [empId]);
 
-  useRefreshOnReturn(fetchTodos);
+  useRefreshOnReturn(() => fetchTodos({ background: true }));
 
   const resetForm = () => {
     setFormData({

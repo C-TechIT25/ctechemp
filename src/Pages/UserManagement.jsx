@@ -184,7 +184,13 @@ const STATUS_COLOR = {
   inactive: COLORS.muted,
   Inactive: COLORS.muted,
   "on hold": COLORS.warning,
-  "On Hold": COLORS.warning
+  "On Hold": COLORS.warning,
+  probation: COLORS.info,
+  Probation: COLORS.info,
+  "notice period": "#8B5CF6",
+  "Notice Period": "#8B5CF6",
+  relieved: COLORS.danger,
+  Relieved: COLORS.danger,
 };
 const ROLE_COLOR = { SuperAdmin: COLORS.danger, Admin: COLORS.danger, TeamLead: COLORS.warning, Employee: COLORS.primary };
 
@@ -194,6 +200,9 @@ const normalizeStatus = (status) => {
   const normalized = status.toLowerCase().trim();
   if (normalized === 'on hold') return 'on hold';
   if (normalized === 'inactive') return 'inactive';
+  if (normalized === 'probation') return 'probation';
+  if (normalized === 'notice period') return 'notice period';
+  if (normalized === 'relieved') return 'relieved';
   return 'active';
 };
 
@@ -203,6 +212,9 @@ const getDisplayStatus = (status) => {
   const normalized = status.toLowerCase().trim();
   if (normalized === 'on hold') return 'On Hold';
   if (normalized === 'inactive') return 'Inactive';
+  if (normalized === 'probation') return 'Probation';
+  if (normalized === 'notice period') return 'Notice Period';
+  if (normalized === 'relieved') return 'Relieved';
   return 'Active';
 };
 
@@ -278,8 +290,11 @@ const ProfileImageUpload = styled(Box)({
 // Status options with colors
 const statusOptions = [
   { value: "Active", label: "Active", color: COLORS.success, icon: ChecklistRtl },
-  { value: "Inactive", label: "Inactive", color: COLORS.muted, icon: PauseCircle },
+  { value: "Probation", label: "Probation", color: COLORS.info, icon: Person },
+  { value: "Notice Period", label: "Notice Period", color: "#8B5CF6", icon: TrendingUp },
   { value: "On Hold", label: "On Hold", color: COLORS.warning, icon: BlockCircle },
+  { value: "Inactive", label: "Inactive", color: COLORS.muted, icon: PauseCircle },
+  { value: "Relieved", label: "Relieved", color: COLORS.danger, icon: PauseCircle },
 ];
 
 const initialForm = {
@@ -874,11 +889,13 @@ export default function UserManagement() {
       const activeCount = exportData.filter(u => normalizeStatus(u.status) === 'active').length;
       const onHoldCount = exportData.filter(u => normalizeStatus(u.status) === 'on hold').length;
       const inactiveCount = exportData.filter(u => normalizeStatus(u.status) === 'inactive').length;
+      const relievedCount = exportData.filter(u => normalizeStatus(u.status) === 'relieved').length;
 
       const stats = [
         { label: 'Active Users', value: activeCount.toString(), borderColor: PDF_COLORS.active },
         { label: 'On Hold', value: onHoldCount.toString(), borderColor: PDF_COLORS.onHold },
         { label: 'Inactive', value: inactiveCount.toString(), borderColor: PDF_COLORS.inactive },
+        { label: 'Relieved', value: relievedCount.toString(), borderColor: PDF_COLORS.inactive },
         { label: 'Total Users', value: exportData.length.toString(), borderColor: PDF_COLORS.primary },
       ];
 
@@ -1104,6 +1121,7 @@ export default function UserManagement() {
   const activeUsers = users.filter(u => normalizeStatus(u.status) === 'active').length;
   const inactiveUsers = users.filter(u => normalizeStatus(u.status) === 'inactive').length;
   const onHoldUsers = users.filter(u => normalizeStatus(u.status) === 'on hold').length;
+  const relievedUsers = users.filter(u => normalizeStatus(u.status) === 'relieved').length;
   const totalAdmins = users.filter(u => ["Admin", "SuperAdmin"].includes(u.role)).length;
   const totalHours = users.reduce((sum, user) => sum + (parseFloat(user.total_hours) || 0), 0);
   const activeRate = totalUsers > 0 ? (activeUsers / totalUsers) * 100 : 0;
@@ -1230,11 +1248,12 @@ export default function UserManagement() {
           {/* Overview */}
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '120px minmax(0, 1fr)' }, alignItems: 'center', gap: 2, mb: 3 }}>
             <Box sx={{ display: "flex", justifyContent: "center", py: 1 }}><RadialProgress value={activeRate} color={COLORS.primary} /></Box>
-            <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(5, minmax(0, 1fr))' }, minWidth: 0 }}>
+            <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))', xl: 'repeat(6, minmax(0, 1fr))' }, minWidth: 0 }}>
               <StatTile label="Total users" value={totalUsers} color={COLORS.primary} icon={<Groups fontSize="small" />} />
               <StatTile label="Active" value={activeUsers} color={COLORS.success} icon={<ChecklistRtl fontSize="small" />} />
               <StatTile label="On hold" value={onHoldUsers} color={COLORS.warning} icon={<BlockCircle fontSize="small" />} />
               <StatTile label="Inactive" value={inactiveUsers} color={COLORS.muted} icon={<PauseCircle fontSize="small" />} />
+              <StatTile label="Relieved" value={relievedUsers} color={COLORS.danger} icon={<PauseCircle fontSize="small" />} />
               <StatTile label="Admins" value={totalAdmins} color={COLORS.danger} icon={<Person fontSize="small" />} />
             </Box>
           </Box>

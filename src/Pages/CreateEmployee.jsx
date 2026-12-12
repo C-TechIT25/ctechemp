@@ -68,6 +68,7 @@ import PictureAsPdfIcon   from "@mui/icons-material/PictureAsPdf";
 import TableChartIcon     from "@mui/icons-material/TableChart";
 import { useAuth } from "../context/AuthContext";
 import PageSkeleton from "../components/PageSkeleton";
+import ctechRoundLogo from "../assets/ctech-round-logo.png";
 
 // ── Shared font import (same Outfit/Inter pairing used across the app) ────────
 const fontImport = `
@@ -163,6 +164,117 @@ const COMPANY_OPTIONS = [
   { value: "C-Tech", label: "C-Tech Engineering", color: "#0EA5E9", bg: "#EEF2FF", border: "#C7D2FE" },
   { value: "Precon", label: "Precon", color: "#f13b3b", bg: "#F5F3FF", border: "#DDD6FE" },
 ];
+
+const EMPLOYMENT_STATUS_OPTIONS = [
+  "Active",
+  "Probation",
+  "Notice Period",
+  "On Hold",
+  "Inactive",
+  "Relieved",
+];
+
+const getEmploymentStatusColor = (status) => ({
+  active: '#16A34A',
+  probation: '#0EA5E9',
+  'notice period': '#8B5CF6',
+  'on hold': '#D97706',
+  inactive: '#64748B',
+  relieved: '#DC2626',
+}[String(status || 'Active').toLowerCase()] || '#64748B');
+
+const imageUrlToDataUrl = async (url) => {
+  const response = await fetch(url);
+  const blob = await response.blob();
+  return await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+};
+
+const exportEmployeeResumePdf = async (emp) => {
+  if (!emp) return;
+  const doc = new jsPDF('portrait', 'mm', 'a4');
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  const co = COMPANY_OPTIONS.find((item) => item.value === emp.company) || COMPANY_OPTIONS[0];
+  const companyName = co.value === 'C-Tech' ? 'C-Tech Engineering & Construction (P) Limited' : co.label;
+  const clean = (value) => String(value ?? '-')
+    .replace(/[\u2010-\u2015]/g, '-')
+    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim() || '-';
+  const date = (value) => value
+    ? new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' })
+    : '-';
+
+  // Minimal resume header: logo on the left and centered report title only.
+  doc.setFillColor(240, 249, 255);
+  doc.roundedRect(margin, 10, pageWidth - margin * 2, 22, 2, 2, 'F');
+  try {
+    const logo = await imageUrlToDataUrl(ctechRoundLogo);
+    doc.addImage(logo, 'PNG', margin + 5, 13, 16, 16);
+  } catch (logoError) {
+    console.error('Unable to add PDF logo:', logoError);
+    doc.setFillColor(14, 165, 233);
+    doc.roundedRect(margin + 5, 13, 16, 16, 2, 2, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text('CT', margin + 13, 23, { align: 'center' });
+  }
+  doc.setTextColor(15, 23, 42);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(17);
+  doc.text('Employee Profile Report', pageWidth / 2, 23.5, { align: 'center' });
+
+  let y = 36;
+  const section = (title, rows) => {
+    const body = rows
+      .filter(([, value]) => value !== '' && value !== null && value !== undefined)
+      .map(([label, value]) => [clean(label), clean(value)]);
+    if (!body.length) return;
+    autoTable(doc, {
+      startY: y,
+      head: [[title, '']],
+      body,
+      theme: 'grid',
+      margin: { left: margin, right: margin, bottom: 15 },
+      columnStyles: {
+        0: { cellWidth: 53, fontStyle: 'bold', textColor: [100, 116, 139] },
+        1: { cellWidth: 'auto', textColor: [15, 23, 42] },
+      },
+      headStyles: { fillColor: [14, 165, 233], textColor: 255, fontStyle: 'bold', fontSize: 9, cellPadding: 2 },
+      bodyStyles: { fontSize: 8.3, cellPadding: 1.9, lineColor: [226, 232, 240], lineWidth: 0.12, overflow: 'linebreak', minCellHeight: 5.2 },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      didParseCell: (data) => { if (data.section === 'head' && data.column.index === 1) data.cell.text = []; },
+    });
+    y = doc.lastAutoTable.finalY + 3.5;
+  };
+
+  section('PROFILE SUMMARY', [['Full Name', emp.fullName], ['Employee ID', emp.employeeId], ['Status', emp.status || 'Active'], ['Company', companyName], ['Department', emp.department], ['Designation', emp.designation]]);
+  section('EMPLOYMENT DETAILS', [['Date of Joining', date(emp.joiningDate)], ['Experience', calcExperience(emp.joiningDate)], ['Work Shift', emp.workShift], ['Work Location', emp.location]]);
+  section('CONTACT AND PERSONAL', [['Email', emp.email], ['Mobile', emp.contactNumber], ['Date of Birth', date(emp.dob)], ['Age', emp.dob ? `${calculateAge(emp.dob)} years` : ''], ['Gender', emp.gender], ['Residential Address', emp.residencyAddress], ['Blood Group', emp.bloodGroup]]);
+  section('EMERGENCY CONTACT', [['Contact Person', emp.emergencyContact], ['Emergency Phone', emp.emergencyPhone]]);
+  section('BENEFITS AND INSURANCE', [['ESI Number', emp.esiNumber], ['PF Number', emp.pfNumber], ['Insurance Number', emp.insuranceNumber], ['Group Insurance Number', emp.groupInsuranceNumber]]);
+  section('ADDITIONAL NOTES', [['Notes', emp.notes]]);
+
+  const pages = doc.internal.getNumberOfPages();
+  for (let page = 1; page <= pages; page += 1) {
+    doc.setPage(page);
+    doc.setDrawColor(226, 232, 240);
+    doc.line(margin, pageHeight - 14, pageWidth - margin, pageHeight - 14);
+    doc.setTextColor(100, 116, 139);
+    doc.setFontSize(7.5);
+    doc.text('C-Tech Engineering - Confidential Employee Profile', margin, pageHeight - 8);
+    doc.text(`Page ${page} of ${pages}`, pageWidth - margin, pageHeight - 8, { align: 'right' });
+  }
+  const name = clean(emp.fullName).replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+  doc.save(`${name || 'Employee'}_${clean(emp.employeeId).replace(/[^a-zA-Z0-9-]+/g, '_')}_Profile.pdf`);
+};
 
 const BLANK = {
   employeeId: "", fullName: "", designation: "", department: "",
@@ -391,6 +503,10 @@ function EmployeeMobileCard({ emp, onView, onEdit, onQR, onDelete, canModifyEmpl
           sx={{ fontSize: 13, gap: 1.25, color: "#0EA5E9" }}>
           <QrCodeIcon fontSize="small" /> QR Code
         </MenuItem>
+        <MenuItem onClick={() => { setMenuAnchor(null); exportEmployeeResumePdf(emp); }}
+          sx={{ fontSize: 13, gap: 1.25, color: "#dc2626" }}>
+          <PictureAsPdfIcon fontSize="small" /> Export Profile PDF
+        </MenuItem>
         {canModifyEmployees && (
           <MenuItem onClick={() => { setMenuAnchor(null); onDelete(emp); }}
             sx={{ fontSize: 13, gap: 1.25, color: "#dc2626" }}>
@@ -418,8 +534,9 @@ function EmployeeTable({ employees, onCreate, onEdit, onView, onQR, onDelete, on
 
   const stats = [
     { label: "Total Employees", value: employees.length,                                    icon: <PeopleAltIcon />,   color: "#0EA5E9", border: "#0EA5E9" },
-    { label: "Active",          value: employees.filter(e => e.status === "Active").length,  icon: <CheckCircleIcon />, color: "#16a34a", border: "#16a34a" },
-    { label: "Inactive",        value: employees.filter(e => e.status !== "Active").length,  icon: <PauseCircleIcon />, color: "#d97706", border: "#d97706" },
+    { label: "Active",          value: employees.filter(e => (e.status || "Active").toLowerCase() === "active").length, icon: <CheckCircleIcon />, color: "#16a34a", border: "#16a34a" },
+    { label: "Inactive",        value: employees.filter(e => (e.status || "").toLowerCase() === "inactive").length, icon: <PauseCircleIcon />, color: "#d97706", border: "#d97706" },
+    { label: "Relieved",        value: employees.filter(e => (e.status || "").toLowerCase() === "relieved").length, icon: <PauseCircleIcon />, color: "#dc2626", border: "#dc2626" },
   ];
 
   const visibleCols = ["Photo","Employee ID","Full Name","Designation","Department","Company","Contact","Status","Experience","Actions"];
@@ -460,7 +577,8 @@ const exportToPDF = () => {
 
     // ===== SUMMARY STATISTICS =====
     const activeCount = exportData.filter(e => e.status && e.status.toLowerCase() === 'active').length;
-    const inactiveCount = exportData.length - activeCount;
+    const inactiveCount = exportData.filter(e => (e.status || '').toLowerCase() === 'inactive').length;
+    const relievedCount = exportData.filter(e => (e.status || '').toLowerCase() === 'relieved').length;
 
     const stats = [
       { 
@@ -471,6 +589,11 @@ const exportToPDF = () => {
       { 
         label: 'Inactive', 
         value: inactiveCount.toString(),
+        borderColor: COLORS.inactive
+      },
+      {
+        label: 'Relieved',
+        value: relievedCount.toString(),
         borderColor: COLORS.inactive
       },
       { 
@@ -706,7 +829,7 @@ const exportToPDF = () => {
   };
 
   return (
-    <Box sx={{ p: { xs: 1.5, sm: 2.5, md: 3.5 }, maxWidth: 1400, mx: "auto" }}>
+    <Box sx={{ p: { xs: 1.5, sm: 2.5, md: 3.5 }, width: "100%", maxWidth: 1700, mx: "auto" }}>
 
       {/* Header */}
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", mb: { xs: 2, md: 3 }, flexWrap: "wrap", gap: 1.5 }}>
@@ -783,11 +906,11 @@ const exportToPDF = () => {
       </Box>
 
       {/* Stat Cards */}
-      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "repeat(3, minmax(0, 1fr))" }, gap: 2, mb: 3 }}>
+      <Box sx={{ display: "grid", gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", lg: "repeat(4, minmax(0, 1fr))" }, gap: 2, mb: 3 }}>
         {stats.map((s) => (
           <Box key={s.label} sx={{ minWidth: 0 }}>
             <Paper elevation={0} sx={{
-              borderRadius: 3,
+              borderRadius: 1.5,
               border: "1px solid #E2E8F0",
               p: { xs: "12px 14px", sm: "14px 18px", md: "18px 22px" },
               minHeight: 112, boxSizing: "border-box", background: `linear-gradient(135deg, #fff, ${alpha(s.color, 0.05)})`,
@@ -827,6 +950,19 @@ const exportToPDF = () => {
         size="small"
       />
 
+      {search.trim() && filtered.length === 1 && (
+        <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
+          <Button
+            variant="outlined"
+            startIcon={<PictureAsPdfIcon />}
+            onClick={() => exportEmployeeResumePdf(filtered[0])}
+            sx={{ borderColor: '#FCA5A5', color: '#DC2626', borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
+          >
+            Export {filtered[0].fullName} - Portrait PDF
+          </Button>
+        </Box>
+      )}
+
       {/* MOBILE CARDS */}
       {isMobile ? (
         <Box>
@@ -852,9 +988,9 @@ const exportToPDF = () => {
         </Box>
       ) : (
         /* TABLET / DESKTOP TABLE */
-        <Paper elevation={0} sx={{ borderRadius: 3, border: "1px solid #E2E8F0", overflow: "hidden" }}>
+        <Paper elevation={0} sx={{ borderRadius: 1.5, border: "1px solid #E2E8F0", overflow: "hidden" }}>
           <Box sx={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: isTablet ? 640 : 960, fontFamily: "'DM Sans',sans-serif" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", minWidth: isTablet ? 900 : 1280, fontFamily: "'DM Sans',sans-serif" }}>
               <thead>
                 <tr style={{ background: "#F8FAFC", borderBottom: "2px solid #F1F5F9" }}>
                   {visibleCols.map((h) => (
@@ -962,6 +1098,12 @@ const exportToPDF = () => {
                             <IconButton size="small" onClick={() => onQR(emp)}
                               sx={{ background: alpha("#0EA5E9", 0.08), color: "#0EA5E9", borderRadius: "8px", p: isTablet ? 0.5 : 0.75, "&:hover": { background: alpha("#8b5cf6", 0.16) } }}>
                               <QrCodeIcon sx={{ fontSize: isTablet ? 15 : 18 }} />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Export Profile PDF (Portrait)" arrow>
+                            <IconButton size="small" onClick={() => exportEmployeeResumePdf(emp)}
+                              sx={{ background: alpha("#ef4444", 0.08), color: "#dc2626", borderRadius: "8px", p: isTablet ? 0.5 : 0.75, "&:hover": { background: alpha("#ef4444", 0.16) } }}>
+                              <PictureAsPdfIcon sx={{ fontSize: isTablet ? 15 : 18 }} />
                             </IconButton>
                           </Tooltip>
                           {canModifyEmployees && (
@@ -1236,7 +1378,7 @@ function EmployeeFormDialog({ open, employee, onClose, onSuccess }) {
             </Box>
           </Paper>
 
-          <Paper elevation={0} sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 3, border: "1px solid #E2E8F0" }}>
+          <Paper elevation={0} sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 1.5, border: "1px solid #E2E8F0" }}>
             <SectionLabel icon={<BadgeIcon />} title="Identity & Role" subtitle="Employee ID, designation and department" />
             <Grid container spacing={{ xs: 1.5, md: 2.5 }}>
               {[
@@ -1258,8 +1400,9 @@ function EmployeeFormDialog({ open, employee, onClose, onSuccess }) {
                   <InputLabel sx={{ fontSize: { xs: 12.5, md: 14 } }}>Employment Status</InputLabel>
                   <Select name="status" value={form.status} label="Employment Status" onChange={set}
                     sx={{ fontSize: { xs: 13, md: 14 } }}>
-                    <MenuItem value="Active">Active</MenuItem>
-                    <MenuItem value="Inactive">Inactive</MenuItem>
+                    {EMPLOYMENT_STATUS_OPTIONS.map((status) => (
+                      <MenuItem key={status} value={status}>{status}</MenuItem>
+                    ))}
                   </Select>
                 </FormControl>
               </Grid>
@@ -1467,10 +1610,127 @@ function ViewProfileDialog({ open, employee, onClose, onEdit, canModifyEmployees
   };
 
   if (!emp) return null;
-  const isActive = emp.status === "Active";
+  const statusColor = getEmploymentStatusColor(emp.status);
   const co = COMPANY_OPTIONS.find(c => c.value === emp.company) || COMPANY_OPTIONS[0];
   const companyName = co.value === "C-Tech" ? "C-Tech Engineering & Construction (P) Limited" : co.label;
   const hasBenefits = emp.esiNumber || emp.pfNumber || emp.insuranceNumber || emp.groupInsuranceNumber;
+
+  const exportEmployeeProfilePdf = () => {
+    const doc = new jsPDF('portrait', 'mm', 'a4');
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const margin = 14;
+    const primary = [14, 165, 233];
+    const dark = [15, 23, 42];
+    const muted = [100, 116, 139];
+    const border = [226, 232, 240];
+    const clean = (value) => {
+      if (value === null || value === undefined || value === '') return '-';
+      return String(value)
+        .replace(/[\u2010-\u2015]/g, '-')
+        .replace(/[^\x20-\x7E]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim() || '-';
+    };
+    const formatDate = (value) => value
+      ? new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' })
+      : '-';
+
+    doc.setFillColor(...primary);
+    doc.rect(0, 0, pageWidth, 48, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(22);
+    doc.text(clean(emp.fullName), margin, 19);
+    doc.setFontSize(11);
+    doc.setFont('helvetica', 'normal');
+    doc.text(clean(`${emp.designation || 'Employee'} | ${emp.department || 'Department not specified'}`), margin, 28);
+    doc.setFontSize(9);
+    doc.text(clean(`${companyName} | Employee ID: ${emp.employeeId || '-'}`), margin, 36);
+
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(pageWidth - 48, 12, 34, 22, 3, 3, 'F');
+    doc.setTextColor(...primary);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text(clean(emp.status || 'Active'), pageWidth - 31, 25, { align: 'center' });
+
+    let currentY = 56;
+    const addSection = (title, rows) => {
+      const visibleRows = rows.filter(([, value]) => value !== undefined && value !== null && value !== '');
+      if (!visibleRows.length) return;
+      autoTable(doc, {
+        startY: currentY,
+        head: [[title, '']],
+        body: visibleRows.map(([label, value]) => [clean(label), clean(value)]),
+        theme: 'grid',
+        margin: { left: margin, right: margin, bottom: 18 },
+        columnStyles: {
+          0: { cellWidth: 53, fontStyle: 'bold', textColor: muted },
+          1: { cellWidth: 'auto', textColor: dark },
+        },
+        headStyles: { fillColor: primary, textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 10, cellPadding: 2.5 },
+        bodyStyles: { fontSize: 9, cellPadding: 2.5, lineColor: border, lineWidth: 0.15, overflow: 'linebreak' },
+        alternateRowStyles: { fillColor: [248, 250, 252] },
+        didParseCell: (data) => {
+          if (data.section === 'head' && data.column.index === 1) data.cell.text = [];
+        },
+      });
+      currentY = doc.lastAutoTable.finalY + 6;
+    };
+
+    addSection('PROFILE SUMMARY', [
+      ['Full Name', emp.fullName],
+      ['Employee ID', emp.employeeId],
+      ['Employment Status', emp.status || 'Active'],
+      ['Company', companyName],
+      ['Department', emp.department],
+      ['Designation', emp.designation],
+    ]);
+    addSection('EMPLOYMENT DETAILS', [
+      ['Date of Joining', formatDate(emp.joiningDate)],
+      ['Work Experience', calcExperience(emp.joiningDate)],
+      ['Work Shift', emp.workShift],
+      ['Work Location', emp.location],
+    ]);
+    addSection('CONTACT INFORMATION', [
+      ['Work Email', emp.email],
+      ['Mobile Number', emp.contactNumber],
+      ['Residential Address', emp.residencyAddress],
+    ]);
+    addSection('PERSONAL INFORMATION', [
+      ['Date of Birth', formatDate(emp.dob)],
+      ['Age', emp.dob ? `${calculateAge(emp.dob)} years` : ''],
+      ['Gender', emp.gender],
+      ['Blood Group', emp.bloodGroup],
+    ]);
+    addSection('EMERGENCY CONTACT', [
+      ['Contact Person', emp.emergencyContact],
+      ['Emergency Phone', emp.emergencyPhone],
+    ]);
+    addSection('BENEFITS AND INSURANCE', [
+      ['ESI Number', emp.esiNumber],
+      ['PF Number', emp.pfNumber],
+      ['Insurance Number', emp.insuranceNumber],
+      ['Group Insurance Number', emp.groupInsuranceNumber],
+    ]);
+    addSection('ADDITIONAL NOTES', [['Notes', emp.notes]]);
+
+    const pageCount = doc.internal.getNumberOfPages();
+    for (let page = 1; page <= pageCount; page += 1) {
+      doc.setPage(page);
+      doc.setDrawColor(...border);
+      doc.line(margin, pageHeight - 14, pageWidth - margin, pageHeight - 14);
+      doc.setTextColor(...muted);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.text('C-Tech Engineering - Confidential Employee Profile', margin, pageHeight - 8);
+      doc.text(`Page ${page} of ${pageCount}`, pageWidth - margin, pageHeight - 8, { align: 'right' });
+    }
+
+    const safeName = clean(emp.fullName).replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+    doc.save(`${safeName || 'Employee'}_${clean(emp.employeeId).replace(/[^a-zA-Z0-9-]+/g, '_')}_Profile.pdf`);
+  };
 
   return (
     <Dialog open={open} onClose={onClose} TransitionComponent={SlideUp}
@@ -1485,7 +1745,7 @@ function ViewProfileDialog({ open, employee, onClose, onEdit, canModifyEmployees
             <CloseIcon fontSize="small" />
           </IconButton>
           <Badge overlap="circular" anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-            badgeContent={<Box sx={{ width: 16, height: 16, borderRadius: "50%", background: isActive ? "#22c55e" : "#f59e0b", border: "2px solid #0284C7" }} />}>
+            badgeContent={<Box sx={{ width: 16, height: 16, borderRadius: "50%", background: statusColor, border: "2px solid #0284C7" }} />}>
             <Avatar src={emp.photoURL}
               sx={{ width: { xs: 70, md: 86 }, height: { xs: 70, md: 86 }, border: "3px solid rgba(255,255,255,0.85)", boxShadow: "0 6px 20px rgba(7,89,133,0.25)", background: "#0369A1", fontSize: { xs: 24, md: 30 }, fontWeight: 700, color: "#fff" }}>
               {!emp.photoURL && (emp.fullName || "?")[0]}
@@ -1497,8 +1757,8 @@ function ViewProfileDialog({ open, employee, onClose, onEdit, canModifyEmployees
           </Typography>
           <Box sx={{ display: "flex", flexWrap: "wrap", gap: 0.75, justifyContent: "center" }}>
             <Chip label={emp.status || "Active"} size="small"
-              icon={<Box sx={{ width: 6, height: 6, borderRadius: "50%", background: isActive ? "#4ade80" : "#fbbf24" }} />}
-              sx={{ background: "rgba(34,197,94,0.2)", border: "0.5px solid rgba(34,197,94,0.45)", color: "#4ade80", fontWeight: 700, fontSize: 10 }} />
+              icon={<Box sx={{ width: 6, height: 6, borderRadius: "50%", background: statusColor }} />}
+              sx={{ background: alpha(statusColor, 0.18), border: `0.5px solid ${alpha(statusColor, 0.45)}`, color: statusColor, fontWeight: 700, fontSize: 10 }} />
             {emp.employeeId && (
               <Chip label={emp.employeeId} size="small"
                 sx={{ background: "rgba(255,255,255,0.12)", border: "0.5px solid rgba(255,255,255,0.25)", color: "rgba(255,255,255,0.85)", fontWeight: 600, fontSize: 10 }} />
@@ -1533,7 +1793,7 @@ function ViewProfileDialog({ open, employee, onClose, onEdit, canModifyEmployees
             {[
               { label: "Experience", value: calcExperience(emp.joiningDate) || "—", color: "#0284C7", border: "#0EA5E9" },
               { label: "Blood Group", value: emp.bloodGroup || "—",                 color: "#dc2626", border: "#dc2626" },
-              { label: "Status",      value: emp.status || "Active",                color: isActive ? "#16a34a" : "#d97706", border: isActive ? "#16a34a" : "#d97706" },
+              { label: "Status",      value: emp.status || "Active",                color: statusColor, border: statusColor },
             ].map((s) => (
               <Grid size={4} key={s.label}>
                 <Paper elevation={0} sx={{ p: { xs: 1.25, md: 1.5 }, borderRadius: 1, border: "1px solid #E2E8F0", borderTop: `3px solid ${s.border}`, textAlign: "center" }}>
@@ -1615,6 +1875,11 @@ function ViewProfileDialog({ open, employee, onClose, onEdit, canModifyEmployees
       <DialogActions sx={{ px: { xs: 2, md: 2.5 }, py: { xs: 1.75, md: 2 }, borderTop: "1px solid #E0F2FE", background: "#fff", flexShrink: 0, gap: 1 }}>
         <Button variant="outlined" onClick={onClose} size={isMobile ? "small" : "medium"}
           sx={{ borderColor: "#E2E8F0", color: "#475569", fontSize: { xs: 12, md: 14 } }}>Close</Button>
+        <Button variant="outlined" startIcon={<PictureAsPdfIcon />} onClick={() => exportEmployeeResumePdf(emp)}
+          size={isMobile ? "small" : "medium"}
+          sx={{ borderColor: "#FCA5A5", color: "#DC2626", fontSize: { xs: 12, md: 14 } }}>
+          Export Profile PDF
+        </Button>
         {canModifyEmployees && (
           <Button variant="contained" startIcon={<EditIcon />} onClick={() => onEdit(emp)}
             size={isMobile ? "small" : "medium"}

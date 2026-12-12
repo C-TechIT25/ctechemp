@@ -37,7 +37,6 @@ import {
   styled,
   Avatar,
   Menu,
-  Radio,
   Checkbox,
   FormControlLabel,
   Divider,
@@ -331,10 +330,26 @@ const getHoursColor = (hours) => {
   return COLORS.danger;
 };
 
-const getRemarkFirstWord = (remark) => {
-  if (!remark) return "Pending";
-  const words = remark.trim().split(" ");
-  return words[0];
+const getApprovalStatus = (row) => {
+  const explicit = row?.approval_status || row?.approvalStatus || row?.status;
+  if (explicit) {
+    const value = String(explicit).toLowerCase();
+    if (value.includes('approv')) return 'Approved';
+    if (value.includes('reject')) return 'Rejected';
+    return 'Pending';
+  }
+  const legacyRemark = String(row?.remark || '').toLowerCase();
+  if (legacyRemark.includes('approved')) return 'Approved';
+  if (legacyRemark.includes('rejected')) return 'Rejected';
+  return 'Pending';
+};
+
+const getRemarkText = (row) => {
+  const remark = String(row?.remark || '').trim();
+  if (!remark) return '';
+  // Older rows stored the approval state directly in the remark column.
+  if (!row?.approval_status && /^(approved|rejected|pending(?: review)?)$/i.test(remark)) return '';
+  return remark;
 };
 
 // ==================== MAIN COMPONENT ====================
@@ -349,6 +364,7 @@ export default function Timesheet() {
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
   const [remarkDialogOpen, setRemarkDialogOpen] = useState(false);
   const [remarkText, setRemarkText] = useState("");
+  const [approvalStatus, setApprovalStatus] = useState("Pending");
   const [updatingRemark, setUpdatingRemark] = useState(false);
 
   // Filter states
@@ -412,10 +428,10 @@ export default function Timesheet() {
 
     if (selectedStatus !== "all") {
       result = result.filter((row) => {
-        const remarkLower = row.remark?.toLowerCase() || "";
-        if (selectedStatus === "approved") return remarkLower.includes("approved");
-        if (selectedStatus === "pending") return !remarkLower.includes("approved") && !remarkLower.includes("rejected");
-        if (selectedStatus === "rejected") return remarkLower.includes("rejected");
+        const status = getApprovalStatus(row).toLowerCase();
+        if (selectedStatus === "approved") return status === 'approved';
+        if (selectedStatus === "pending") return status === 'pending';
+        if (selectedStatus === "rejected") return status === 'rejected';
         return true;
       });
     }
@@ -428,8 +444,8 @@ export default function Timesheet() {
     const totalOTHours = timesheets.reduce((sum, row) => sum + (parseFloat(row.ot_hours) || 0), 0);
     const totalHours = timesheets.reduce((sum, row) => sum + (parseFloat(row.total_hours_calculated) || 0), 0);
     const uniqueEmployees = [...new Set(timesheets.map(row => row.employee_name))].length;
-    const pendingApprovals = timesheets.filter(row => !row.remark || row.remark === "").length;
-    const approvedTimesheets = timesheets.filter(row => row.remark?.toLowerCase().includes("approved")).length;
+    const pendingApprovals = timesheets.filter(row => getApprovalStatus(row) === 'Pending').length;
+    const approvedTimesheets = timesheets.filter(row => getApprovalStatus(row) === 'Approved').length;
     return { totalWorkingHours, totalOTHours, totalHours, uniqueEmployees, pendingApprovals, approvedTimesheets };
   }, [timesheets]);
 
@@ -557,7 +573,8 @@ export default function Timesheet() {
 
   const openRemarkDialog = useCallback((timesheet) => {
     setSelectedTimesheet(timesheet);
-    setRemarkText(timesheet.remark || "");
+    setApprovalStatus(getApprovalStatus(timesheet));
+    setRemarkText(getRemarkText(timesheet));
     setRemarkDialogOpen(true);
   }, []);
 
@@ -565,10 +582,11 @@ export default function Timesheet() {
     setRemarkDialogOpen(false);
     setSelectedTimesheet(null);
     setRemarkText("");
+    setApprovalStatus("Pending");
   }, []);
 
   const handleUpdateRemark = useCallback(async () => {
-    if (!selectedTimesheet || !remarkText.trim()) return;
+    if (!selectedTimesheet || !approvalStatus) return;
 
     setUpdatingRemark(true);
     try {
@@ -577,7 +595,7 @@ export default function Timesheet() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ remark: remarkText }),
+        body: JSON.stringify({ approval_status: approvalStatus, status: approvalStatus, remark: remarkText.trim() }),
       });
 
       if (!response.ok) throw new Error("Failed to update remark");
@@ -585,7 +603,7 @@ export default function Timesheet() {
       setTimesheets(prev =>
         prev.map(ts =>
           ts.id === selectedTimesheet.id
-            ? { ...ts, remark: remarkText }
+            ? { ...ts, approval_status: approvalStatus, remark: remarkText.trim() }
             : ts
         )
       );
@@ -598,7 +616,7 @@ export default function Timesheet() {
     } finally {
       setUpdatingRemark(false);
     }
-  }, [selectedTimesheet, remarkText, closeRemarkDialog]);
+  }, [selectedTimesheet, approvalStatus, remarkText, closeRemarkDialog]);
 
   // ==================== SELECTION FUNCTIONS ====================
 
@@ -633,12 +651,18 @@ export default function Timesheet() {
     setBulkUpdateLoading(true);
     try {
       const approvePromises = Array.from(selectedRows).map(async (id) => {
+        const current = timesheets.find((item) => item.id === id);
         const response = await fetch(`${API_BASE_URL}admin/${id}/remark`, {
           method: "PUT",
           headers: {
             "Content-Type": "application/json",
           },
-          body: JSON.stringify({ remark: "Approved" }),
+          // Bulk approval changes only approval status; existing remarks stay untouched.
+          body: JSON.stringify({
+            approval_status: "Approved",
+            status: "Approved",
+            remark: getRemarkText(current),
+          }),
         });
 
         if (!response.ok) throw new Error(`Failed to update timesheet ${id}`);
@@ -649,7 +673,7 @@ export default function Timesheet() {
 
       setTimesheets(prev =>
         prev.map(ts =>
-          selectedRows.has(ts.id) ? { ...ts, remark: "Approved" } : ts
+          selectedRows.has(ts.id) ? { ...ts, approval_status: "Approved" } : ts
         )
       );
 
@@ -662,7 +686,7 @@ export default function Timesheet() {
     } finally {
       setBulkUpdateLoading(false);
     }
-  }, [selectedRows]);
+  }, [selectedRows, timesheets]);
 
   // ==================== EXPORT FUNCTIONS ====================
 
@@ -779,8 +803,8 @@ export default function Timesheet() {
       const totalOTHoursSel = selectedData.reduce((sum, row) => sum + (parseFloat(row.ot_hours) || 0), 0);
       const totalHoursSel = selectedData.reduce((sum, row) => sum + (parseFloat(row.total_hours_calculated) || 0), 0);
       const uniqueEmployeesSel = [...new Set(selectedData.map(row => row.employee_name))].length;
-      const pendingCount = selectedData.filter(row => !row.remark || row.remark === "").length;
-      const approvedCount = selectedData.filter(row => row.remark && row.remark.toLowerCase().includes("approved")).length;
+      const pendingCount = selectedData.filter(row => getApprovalStatus(row) === 'Pending').length;
+      const approvedCount = selectedData.filter(row => getApprovalStatus(row) === 'Approved').length;
 
       const summaryStats = [
         { label: 'Employees', value: uniqueEmployeesSel.toString(), color: PDF_COLORS.primary },
@@ -825,7 +849,8 @@ export default function Timesheet() {
             ...employee.map((field, fieldIndex) => [field, work[fieldIndex]]),
             [{ content: `Description\n${normalizePdfText(timesheet.description) || 'N/A'}`, colSpan: 2, styles: { overflow: 'linebreak', halign: 'left' } }],
             [{ content: tracking, colSpan: 2, styles: { fillColor: [240, 249, 255] } }],
-            [{ content: `Work duration: ${calculateWorkDurationLocal(timesheet.check_in, timesheet.check_out)}    |    Status: ${timesheet.remark || 'Pending Review'}`, colSpan: 2 }],
+            [{ content: `Work duration: ${calculateWorkDurationLocal(timesheet.check_in, timesheet.check_out)}    |    Approval status: ${getApprovalStatus(timesheet)}`, colSpan: 2 }],
+            [{ content: `Remark: ${normalizePdfText(getRemarkText(timesheet)) || 'No remark'}`, colSpan: 2, styles: { overflow: 'linebreak' } }],
           ],
           styles: { fontSize: 8, cellPadding: { top: 1, right: 2, bottom: 1, left: 2 }, overflow: 'linebreak', valign: 'top', lineColor: PDF_COLORS.border, lineWidth: 0.2, textColor: PDF_COLORS.text },
           headStyles: { fillColor: PDF_COLORS.primary, textColor: [255, 255, 255], fontStyle: 'bold', cellPadding: { top: 1.25, right: 2, bottom: 1.25, left: 2 } },
@@ -899,7 +924,8 @@ export default function Timesheet() {
         'Lunch In': formatTime(row.lunch_in),
         'Lunch Out': formatTime(row.lunch_out),
         'Work Duration': calculateWorkDuration(row.check_in, row.check_out),
-        'Remark': row.remark || 'Pending',
+        'Approval Status': getApprovalStatus(row),
+        'Remark': getRemarkText(row) || '',
         'Created At': row.created_at ? formatDate(row.created_at) : '',
       }));
 
@@ -945,8 +971,8 @@ export default function Timesheet() {
       const totalOTHoursAll = exportRows.reduce((sum, row) => sum + (parseFloat(row.ot_hours) || 0), 0);
       const totalHoursAll = exportRows.reduce((sum, row) => sum + (parseFloat(row.total_hours_calculated) || 0), 0);
       const uniqueEmployeesAll = [...new Set(exportRows.map(row => row.employee_name))].length;
-      const pendingApprovalsAll = exportRows.filter(row => !row.remark || row.remark === "").length;
-      const approvedTimesheetsAll = exportRows.filter(row => row.remark?.toLowerCase().includes("approved")).length;
+      const pendingApprovalsAll = exportRows.filter(row => getApprovalStatus(row) === 'Pending').length;
+      const approvedTimesheetsAll = exportRows.filter(row => getApprovalStatus(row) === 'Approved').length;
 
       const doc = new jsPDF('portrait', 'mm', 'a4');
       const pageWidth = doc.internal.pageSize.getWidth();
@@ -989,37 +1015,39 @@ export default function Timesheet() {
         (row.working_hours || 0).toFixed(1),
         (row.ot_hours || 0).toFixed(1),
         (row.total_hours_calculated || 0).toFixed(1),
-        row.remark || 'Pending',
+        getApprovalStatus(row),
+        getRemarkText(row) || '-',
         formatTime(row.check_in) || 'N/A',
         formatTime(row.check_out) || 'N/A'
       ]);
 
       autoTable(doc, {
-        head: [['Date', 'Employee', 'Department', 'Designation', 'Work Mode', 'Working Hrs', 'OT Hrs', 'Total Hrs', 'Remark', 'Check In', 'Check Out']],
+        head: [['Date', 'Employee', 'Department', 'Designation', 'Work Mode', 'Working Hrs', 'OT Hrs', 'Total Hrs', 'Approval', 'Remark', 'Check In', 'Check Out']],
         body: tableData,
         startY: currentY,
         theme: 'grid',
 
         columnStyles: {
-          0: { halign: 'left', cellWidth: CONTENT_WIDTH * 16 / 186 },
-          1: { halign: 'left', cellWidth: CONTENT_WIDTH * 25 / 186 },
-          2: { halign: 'left', cellWidth: CONTENT_WIDTH * 24 / 186 },
-          3: { halign: 'left', cellWidth: CONTENT_WIDTH * 26 / 186 },
-          4: { halign: 'center', cellWidth: CONTENT_WIDTH * 15 / 186 },
-          5: { halign: 'center', cellWidth: CONTENT_WIDTH * 15 / 186 },
-          6: { halign: 'center', cellWidth: CONTENT_WIDTH * 10 / 186 },
-          7: { halign: 'center', cellWidth: CONTENT_WIDTH * 12 / 186 },
-          8: { halign: 'left', cellWidth: CONTENT_WIDTH * 17 / 186 },
-          9: { halign: 'center', cellWidth: CONTENT_WIDTH * 13 / 186 },
-          10: { halign: 'center', cellWidth: CONTENT_WIDTH * 13 / 186 }
+          0: { halign: 'left', cellWidth: CONTENT_WIDTH * 14 / 196 },
+          1: { halign: 'left', cellWidth: CONTENT_WIDTH * 22 / 196 },
+          2: { halign: 'left', cellWidth: CONTENT_WIDTH * 20 / 196 },
+          3: { halign: 'left', cellWidth: CONTENT_WIDTH * 23 / 196 },
+          4: { halign: 'center', cellWidth: CONTENT_WIDTH * 14 / 196 },
+          5: { halign: 'center', cellWidth: CONTENT_WIDTH * 14 / 196 },
+          6: { halign: 'center', cellWidth: CONTENT_WIDTH * 9 / 196 },
+          7: { halign: 'center', cellWidth: CONTENT_WIDTH * 10 / 196 },
+          8: { halign: 'center', cellWidth: CONTENT_WIDTH * 15 / 196 },
+          9: { halign: 'left', cellWidth: CONTENT_WIDTH * 21 / 196 },
+          10: { halign: 'center', cellWidth: CONTENT_WIDTH * 17 / 196 },
+          11: { halign: 'center', cellWidth: CONTENT_WIDTH * 17 / 196 }
         },
 
         headStyles: {
-          fillColor: PDF_COLORS.primary,
+          fillColor: [3, 105, 161],
           textColor: [255, 255, 255],
-          fontSize: 7,
+          fontSize: 6.5,
           fontStyle: 'bold',
-          cellPadding: 2.5,
+          cellPadding: { top: 2.4, right: 1.2, bottom: 2.4, left: 1.2 },
           halign: 'center',
           valign: 'middle',
           lineColor: PDF_COLORS.primary,
@@ -1027,9 +1055,9 @@ export default function Timesheet() {
         },
 
         bodyStyles: {
-          fontSize: 7,
+          fontSize: 6.5,
           textColor: PDF_COLORS.text,
-          cellPadding: 2,
+          cellPadding: { top: 2, right: 1.2, bottom: 2, left: 1.2 },
           lineColor: PDF_COLORS.border,
           lineWidth: 0.1,
           valign: 'middle'
@@ -1048,10 +1076,16 @@ export default function Timesheet() {
           if (data.section === 'body' && data.column.index === 8) {
             const cellText = data.cell.text[0];
             if (cellText === 'Pending') {
+              data.cell.styles.fillColor = [255, 247, 237];
               data.cell.styles.textColor = PDF_COLORS.pending;
-              data.cell.styles.fontStyle = 'normal';
+              data.cell.styles.fontStyle = 'bold';
             } else if (cellText.toLowerCase().includes('approved')) {
+              data.cell.styles.fillColor = [236, 253, 245];
               data.cell.styles.textColor = PDF_COLORS.approved;
+              data.cell.styles.fontStyle = 'bold';
+            } else if (cellText.toLowerCase().includes('reject')) {
+              data.cell.styles.fillColor = [254, 242, 242];
+              data.cell.styles.textColor = [239, 68, 68];
               data.cell.styles.fontStyle = 'bold';
             }
           }
@@ -1068,6 +1102,20 @@ export default function Timesheet() {
 
         showHead: 'everyPage',
       });
+
+      // Clean report footer on every generated page.
+      const pageCount = doc.internal.getNumberOfPages();
+      for (let page = 1; page <= pageCount; page += 1) {
+        doc.setPage(page);
+        doc.setDrawColor(...PDF_COLORS.border);
+        doc.setLineWidth(0.25);
+        doc.line(MARGIN.left, pageHeight - 11, pageWidth - MARGIN.right, pageHeight - 11);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.5);
+        doc.setTextColor(...PDF_COLORS.lightText);
+        doc.text('C-Tech Engineering - Confidential Timesheet Report', MARGIN.left, pageHeight - 6);
+        doc.text(`Page ${page} of ${pageCount}`, pageWidth - MARGIN.right, pageHeight - 6, { align: 'right' });
+      }
 
       const fileName = `C-Tech_Timesheet_${format(new Date(), 'yyyy-MM-dd_HH-mm-ss')}.pdf`;
       doc.save(fileName);
@@ -1444,7 +1492,7 @@ export default function Timesheet() {
 
             {/* Table */}
             <TableContainer sx={{ overflowX: "auto" }}>
-              <Table size="medium" sx={{ tableLayout: "fixed", minWidth: 1300 }}>
+              <Table size="medium" sx={{ tableLayout: "fixed", minWidth: 1480 }}>
                 <TableHead>
                   <TableRow>
                     <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, width: 60, borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Select</TableCell>
@@ -1457,7 +1505,8 @@ export default function Timesheet() {
                     <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, width: 110, px: 1, whiteSpace: "nowrap", textAlign: "center", borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Working Hrs</TableCell>
                     <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, width: 80, px: 1, whiteSpace: "nowrap", textAlign: "center", borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>OT Hrs</TableCell>
                     <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, width: 90, px: 1, whiteSpace: "nowrap", textAlign: "center", borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Total Hrs</TableCell>
-                    <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, minWidth: 80, borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Remark</TableCell>
+                    <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, width: 120, borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Approval status</TableCell>
+                    <TableCell sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, width: 190, borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Remark</TableCell>
                     <TableCell align="center" sx={{ bgcolor: COLORS.bg, fontWeight: 700, color: COLORS.ink, width: 100, px: 2, whiteSpace: 'nowrap', borderBottom: `2px solid ${alpha(COLORS.primary, 0.25)}` }}>Actions</TableCell>
                   </TableRow>
                 </TableHead>
@@ -1481,11 +1530,10 @@ export default function Timesheet() {
                             }}
                           >
                             <TableCell sx={{ width: 60 }}>
-                              <Radio
+                              <Checkbox
                                 checked={selectedRows.has(row.id)}
                                 onChange={() => handleRowSelect(row.id)}
                                 value={row.id}
-                                name="timesheet-radio"
                                 size="small"
                                 sx={{ color: COLORS.faint, '&.Mui-checked': { color: COLORS.primary } }}
                               />
@@ -1572,8 +1620,16 @@ export default function Timesheet() {
                             </TableCell>
 
                             <TableCell>
-                              <RemarkTooltip title={row.remark || "Pending"} arrow placement="top">
-                                <StatusChip label={getRemarkFirstWord(row.remark)} size="small" status={row.remark} sx={{ cursor: "pointer" }} />
+                              <RemarkTooltip title={`Approval status: ${getApprovalStatus(row)}`} arrow placement="top">
+                                <StatusChip label={getApprovalStatus(row)} size="small" status={getApprovalStatus(row)} sx={{ cursor: "pointer" }} />
+                              </RemarkTooltip>
+                            </TableCell>
+
+                            <TableCell>
+                              <RemarkTooltip title={getRemarkText(row) || "No remark"} arrow placement="top">
+                                <Typography variant="body2" sx={{ color: getRemarkText(row) ? COLORS.ink : COLORS.faint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {getRemarkText(row) || "No remark"}
+                                </Typography>
                               </RemarkTooltip>
                             </TableCell>
 
@@ -1593,7 +1649,7 @@ export default function Timesheet() {
                           {/* Expanded Row */}
                           {expanded && (
                             <TableRow>
-                              <TableCell colSpan={12} sx={{ p: 0 }}>
+                              <TableCell colSpan={13} sx={{ p: 0 }}>
                                 <Box sx={{ p: 3, bgcolor: COLORS.bg }}>
                                   <Grid container spacing={3} sx={{ alignItems: 'stretch' }}>
                                     <Grid size={{ xs: 12, md: 6 }} sx={{ minWidth: 0 }}>
@@ -1702,13 +1758,19 @@ export default function Timesheet() {
                                         </Box>
                                       )}
 
-                                      {row.remark && (
+                                      {(getApprovalStatus(row) || getRemarkText(row)) && (
                                         <Box sx={{ p: 1.75, bgcolor: alpha(COLORS.primary, 0.06), borderRadius: 2.5, border: `1px solid ${alpha(COLORS.primary, 0.18)}` }}>
                                           <Typography variant="caption" sx={{ fontWeight: 600, color: COLORS.primary, display: 'block', mb: 0.5 }}>
-                                            Status
+                                            Approval status
                                           </Typography>
-                                          <Typography variant="body2" sx={{ color: COLORS.ink }}>
-                                            {row.remark}
+                                          <Typography variant="body2" sx={{ color: getStatusColor(getApprovalStatus(row)), fontWeight: 700 }}>
+                                            {getApprovalStatus(row)}
+                                          </Typography>
+                                          <Typography variant="caption" sx={{ fontWeight: 600, color: COLORS.muted, display: 'block', mt: 1, mb: 0.25 }}>
+                                            Remark
+                                          </Typography>
+                                          <Typography variant="body2" sx={{ color: COLORS.ink, whiteSpace: 'pre-wrap' }}>
+                                            {getRemarkText(row) || 'No remark'}
                                           </Typography>
                                         </Box>
                                       )}
@@ -1723,7 +1785,7 @@ export default function Timesheet() {
                     })
                   ) : (
                     <TableBody><TableRow>
-                      <TableCell colSpan={12} align="center" sx={{ py: 8 }}>
+                      <TableCell colSpan={13} align="center" sx={{ py: 8 }}>
                         <Box sx={{ textAlign: "center" }}>
                           <SearchIcon sx={{ fontSize: 56, color: alpha(COLORS.muted, 0.3), mb: 2 }} />
                           <Typography variant="h6" sx={{ fontWeight: 700, color: COLORS.ink }}>
@@ -1920,11 +1982,17 @@ export default function Timesheet() {
                       Approval status
                     </Typography>
                     <Divider sx={{ mb: 2 }} />
-                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'minmax(0, 1fr) auto' }, alignItems: 'stretch', gap: 2 }}>
-                      <Box sx={{ minWidth: 0, minHeight: 94, boxSizing: 'border-box', p: 2.5, bgcolor: alpha(getStatusColor(selectedTimesheet.remark), 0.08), borderRadius: 2, border: `1px solid ${alpha(getStatusColor(selectedTimesheet.remark), 0.2)}` }}>
+                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '0.7fr 1.3fr auto' }, alignItems: 'stretch', gap: 2 }}>
+                      <Box sx={{ minWidth: 0, minHeight: 94, boxSizing: 'border-box', p: 2.5, bgcolor: alpha(getStatusColor(getApprovalStatus(selectedTimesheet)), 0.08), borderRadius: 2, border: `1px solid ${alpha(getStatusColor(getApprovalStatus(selectedTimesheet)), 0.2)}` }}>
                         <Typography variant="caption" sx={{ color: COLORS.muted, display: "block", mb: 1, fontWeight: 700 }}>Current status</Typography>
-                        <Typography variant="h6" sx={{ fontWeight: 700, whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: getStatusColor(selectedTimesheet.remark) }}>
-                          {selectedTimesheet.remark || "Pending review"}
+                        <Typography variant="h6" sx={{ fontWeight: 700, color: getStatusColor(getApprovalStatus(selectedTimesheet)) }}>
+                          {getApprovalStatus(selectedTimesheet)}
+                        </Typography>
+                      </Box>
+                      <Box sx={{ minWidth: 0, minHeight: 94, boxSizing: 'border-box', p: 2.5, bgcolor: COLORS.surface, borderRadius: 2, border: `1px solid ${COLORS.border}` }}>
+                        <Typography variant="caption" sx={{ color: COLORS.muted, display: "block", mb: 1, fontWeight: 700 }}>Remark</Typography>
+                        <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: COLORS.ink }}>
+                          {getRemarkText(selectedTimesheet) || "No remark"}
                         </Typography>
                       </Box>
                       <GradientButton
@@ -1935,7 +2003,7 @@ export default function Timesheet() {
                         }}
                         sx={{ alignSelf: 'center' }}
                       >
-                        {selectedTimesheet.remark ? "Edit" : "Add"}
+                        {getRemarkText(selectedTimesheet) ? "Edit remark" : "Add remark"}
                       </GradientButton>
                     </Box>
                   </Grid>
@@ -1967,7 +2035,7 @@ export default function Timesheet() {
             <Box sx={{ display: 'flex', alignItems: 'center' }}>
               <CommentIcon sx={{ mr: 1 }} />
               <DialogTitle sx={{ p: 0, fontWeight: 700 }}>
-                <Display>{selectedTimesheet?.remark ? "Update approval status" : "Add approval status"}</Display>
+                <Display>Update approval and remark</Display>
               </DialogTitle>
             </Box>
             <IconButton onClick={closeRemarkDialog} sx={{ color: 'white' }} size="small">
@@ -1991,37 +2059,32 @@ export default function Timesheet() {
                   </Box>
                 </Box>
 
-                {/* Text Field */}
+                <FormControl fullWidth sx={{ mb: 2 }}>
+                  <InputLabel>Approval status</InputLabel>
+                  <Select
+                    value={approvalStatus}
+                    label="Approval status"
+                    onChange={(event) => setApprovalStatus(event.target.value)}
+                    sx={{ borderRadius: '12px', bgcolor: COLORS.surface }}
+                  >
+                    <MenuItem value="Approved">Approved</MenuItem>
+                    <MenuItem value="Pending">Pending</MenuItem>
+                    <MenuItem value="Rejected">Rejected</MenuItem>
+                  </Select>
+                </FormControl>
+
+                {/* Remark Field */}
                 <TextField
                   fullWidth
                   multiline
                   rows={4}
-                  label="Approval status / remark"
+                  label="Remark"
                   value={remarkText}
                   onChange={(e) => setRemarkText(e.target.value)}
-                  placeholder="Enter approval status (e.g., Approved, Rejected, Pending Review, etc.)"
+                  placeholder="Enter an optional review remark"
                   sx={{ mb: 2, '& .MuiOutlinedInput-root': { borderRadius: '12px', bgcolor: COLORS.surface } }}
-                  helperText="Select a suggestion or write your own remark"
+                  helperText="Approval status and remark are saved separately"
                 />
-
-                {/* Suggestions */}
-                <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-                  {['Approved', 'Rejected', 'Pending Review', 'Absent', 'Late', 'Half Day'].map((suggestion) => (
-                    <Chip
-                      key={suggestion}
-                      label={suggestion}
-                      size="small"
-                      onClick={() => setRemarkText(suggestion)}
-                      sx={{
-                        cursor: 'pointer',
-                        bgcolor: remarkText === suggestion ? alpha(COLORS.success, 0.2) : alpha(COLORS.success, 0.1),
-                        color: COLORS.success,
-                        fontWeight: 600,
-                        "&:hover": { bgcolor: alpha(COLORS.success, 0.2) }
-                      }}
-                    />
-                  ))}
-                </Box>
               </Box>
             )}
           </DialogContent>
@@ -2037,7 +2100,7 @@ export default function Timesheet() {
             </Button>
             <Button
               onClick={handleUpdateRemark}
-              disabled={updatingRemark || !remarkText.trim()}
+              disabled={updatingRemark || !approvalStatus}
               variant="contained"
               startIcon={updatingRemark ? <CircularProgress size={18} color="inherit" /> : <CheckCircle />}
               sx={{
@@ -2049,7 +2112,7 @@ export default function Timesheet() {
                 "&:hover": { boxShadow: `0 6px 18px ${alpha(COLORS.success, 0.4)}` }
               }}
             >
-              {updatingRemark ? "Updating…" : "Update status"}
+              {updatingRemark ? "Updating…" : "Save changes"}
             </Button>
           </DialogActions>
         </Dialog>

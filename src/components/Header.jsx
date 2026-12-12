@@ -162,7 +162,7 @@ export default function Header({ onMenuClick }) {
     setLoadingNotifications(true);
     try {
       const requestUrl = isAdmin
-        ? `${API_BASE_URL}notifications?userRole=Admin&page=1&limit=100&unread_only=true`
+        ? `${API_BASE_URL}notifications?userRole=Admin&page=1&limit=1000&unread_only=true`
         : `${API_BASE_URL}notifications/user/${currentUser.uid}?unread_only=true`;
       const response = await fetchWithFirebaseAuth(currentUser, requestUrl, {
         cache: 'no-store',
@@ -175,13 +175,12 @@ export default function Header({ onMenuClick }) {
       }
 
       const data = await response.json();
-      const unreadNotifications = data.notifications || [];
+      const isUnread = (item) => ![true, 1, 'true', '1'].includes(item?.is_read);
+      const unreadNotifications = (data.notifications || []).filter(isUnread);
       setNotifications(unreadNotifications);
-      setUnreadCount(Number(
-        data.unread_count ??
-        data.stats?.unread ??
-        unreadNotifications.filter((item) => !item.is_read).length
-      ));
+      // The badge and menu must use the same locally verified unread rows.
+      // Some API deployments return a stale/global unread_count value.
+      setUnreadCount(unreadNotifications.length);
     } catch (error) {
       console.error('Failed to fetch notification count:', error);
     } finally {

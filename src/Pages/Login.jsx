@@ -245,14 +245,21 @@ export default function Login() {
       // Get user role and status from Firestore
       const userData = await getUserData(user.uid);
 
-      // Check if user account is inactive
-      if (userData.status === "inactive") {
+      // Block employment states that must not have application access.
+      // Normalization handles values such as "On Hold", "OnHold", and
+      // different capitalization from older records.
+      const normalizedStatus = String(userData.status || 'active')
+        .toLowerCase()
+        .replace(/[\s_-]+/g, '');
+      const blockedStatuses = new Set(['inactive', 'onhold', 'relieved']);
+      if (blockedStatuses.has(normalizedStatus)) {
         loginInProgress.current = false;
         setLoading(false);
         setError(
-          "Your account is inactive. Please contact the administrator to activate your account."
+          `Your account status is ${userData.status}. You do not have login access. Please contact the administrator.`
         );
-        // Sign out the user if account is inactive
+        // Firebase authenticates credentials before Firestore status is known,
+        // so immediately terminate the session for blocked employees.
         await auth.signOut();
         return;
       }
