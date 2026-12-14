@@ -1610,15 +1610,20 @@ const Todo = () => {
           onClose={() => !deleting && setTodoToDelete(null)}
           maxWidth="xs"
           fullWidth
-          PaperProps={{ sx: { borderRadius: '18px', p: 1 } }}
+          PaperProps={{ sx: { borderRadius: '20px', overflow: 'hidden', boxShadow: '0 24px 70px rgba(16,24,40,0.28)' } }}
         >
-          <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1.5, fontWeight: 700, color: COLORS.ink }}>
-            <Box sx={{ display: 'flex', p: 1, borderRadius: '50%', bgcolor: alpha(COLORS.danger, 0.1), color: COLORS.danger }}>
-              <WarningIcon />
+          <Box sx={{ background: `linear-gradient(135deg, ${COLORS.primary} 0%, ${COLORS.primaryDark} 100%)`, color: 'white', p: { xs: 2.5, sm: 3 } }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <Box sx={{ width: 44, height: 44, borderRadius: '14px', display: 'grid', placeItems: 'center', bgcolor: 'rgba(255,255,255,0.2)' }}>
+                <WarningIcon />
+              </Box>
+              <Box>
+                <DialogTitle sx={{ color: 'white', p: 0, fontWeight: 800 }}>Delete task?</DialogTitle>
+                <Typography variant="body2" sx={{ opacity: 0.9 }}>Please confirm before deleting.</Typography>
+              </Box>
             </Box>
-            Delete task?
-          </DialogTitle>
-          <DialogContent>
+          </Box>
+          <DialogContent sx={{ p: { xs: 2.5, sm: 3 } }}>
             <Typography variant="body2" sx={{ color: COLORS.muted }}>
               Are you sure you want to delete{' '}
               <Box component="span" sx={{ fontWeight: 700, color: COLORS.ink }}>
@@ -1627,7 +1632,7 @@ const Todo = () => {
               ? This action cannot be undone.
             </Typography>
           </DialogContent>
-          <DialogActions sx={{ px: 3, pb: 2 }}>
+          <DialogActions sx={{ px: 3, pb: 3, gap: 0.75 }}>
             <Button
               onClick={() => setTodoToDelete(null)}
               disabled={deleting}
