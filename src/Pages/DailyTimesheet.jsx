@@ -339,6 +339,7 @@ const TimesheetPage = () => {
   const [todayTimesheetStatus, setTodayTimesheetStatus] = useState(null);
   const [showTodayAlert, setShowTodayAlert] = useState(false);
   const [criticalAlertVisible, setCriticalAlertVisible] = useState(false);
+  const [dueTodayReminder, setDueTodayReminder] = useState({ open: false, tasks: [] });
   const [draftSavedAt, setDraftSavedAt] = useState(null);
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
   const [notificationPreferences, setNotificationPreferences] = useState({
@@ -457,6 +458,47 @@ const TimesheetPage = () => {
       }
     } finally {
       if (showInitialLoader) setLoading(false);
+    }
+  };
+
+  const fetchDueTodayTodoReminder = async () => {
+    if (!empId) return;
+
+    try {
+      const employeeResponse = await fetch(`${API_BASE_URL}todos/get-employee-id/${encodeURIComponent(empId)}`, { cache: 'no-store' });
+      if (!employeeResponse.ok) return;
+
+      const todoEmployee = await employeeResponse.json();
+      if (!todoEmployee?.id) return;
+
+      const todosResponse = await fetch(`${API_BASE_URL}todos/employee/${todoEmployee.id}`, { cache: 'no-store' });
+      if (!todosResponse.ok) return;
+
+      const result = await todosResponse.json();
+      const todos = Array.isArray(result) ? result : (result.todos || result.data || []);
+      const pendingDueToday = todos.filter((todo) => {
+        if (String(todo.status || '').toLowerCase() !== 'pending' || !todo.due_date) return false;
+        try {
+          return isToday(parseISO(todo.due_date));
+        } catch {
+          return false;
+        }
+      });
+
+      if (pendingDueToday.length === 0) return;
+
+      const reminderKey = `Todo:due-today-reminder:${todoEmployee.id}:${format(new Date(), 'yyyy-MM-dd')}`;
+      try {
+        if (sessionStorage.getItem(reminderKey)) return;
+        sessionStorage.setItem(reminderKey, 'shown');
+      } catch {
+        // Show the reminder even when browser storage is unavailable.
+      }
+
+      setDueTodayReminder({ open: true, tasks: pendingDueToday });
+    } catch (reminderError) {
+      // Todo reminders must never interrupt the timesheet page loading flow.
+      console.error('Failed to load today todo reminders:', reminderError);
     }
   };
 
@@ -718,6 +760,7 @@ const TimesheetPage = () => {
   useEffect(() => {
     if (empId) {
       fetchTimesheets({ background: false });
+      fetchDueTodayTodoReminder();
       const syncNotifications = async () => {
         await reconcileMissingTimesheetNotifications();
         await fetchNotifications();
@@ -1054,8 +1097,7 @@ const TimesheetPage = () => {
         if (dialogMode === 'add') clearSavedDraft();
         handleCloseDialog();
 
-        // Reflect successful writes immediately; revalidate in the background
-        // so the UI never depends on a second request to show the saved row.
+        // Reflect successful writes immediately without waiting for another fetch.
         setTimesheets((current) => {
           if (dialogMode === 'edit' && editingTimesheet) {
             return current.map((item) => item.id === editingTimesheet.id
@@ -1067,8 +1109,6 @@ const TimesheetPage = () => {
             ? current
             : [newEntry, ...current];
         });
-        void fetchTimesheets();
-
         if (dateStr === format(new Date(), 'yyyy-MM-dd')) {
           fetchNotifications();
           checkTodayTimesheetStatus([...timesheets, { ...payload, ...savedTimesheet }]);
@@ -1090,21 +1130,24 @@ const TimesheetPage = () => {
   const handleDelete = async () => {
     if (!timesheetToDelete) return;
 
+    const deletedTimesheet = timesheetToDelete;
+    const previousTimesheets = timesheets;
+    setTimesheets(previousTimesheets.filter((item) => item.id !== deletedTimesheet.id));
+    setTimesheetToDelete(null);
     setDeleting(true);
     try {
-      const response = await fetch(`${API_BASE_URL}timesheets/${timesheetToDelete.id}`, { method: 'DELETE' });
+      const response = await fetch(`${API_BASE_URL}timesheets/${deletedTimesheet.id}`, { method: 'DELETE' });
 
       if (response.ok) {
         showToast('Timesheet deleted successfully!', 'success');
-        setTimesheets((current) => current.filter((item) => item.id !== timesheetToDelete.id));
-        setTimesheetToDelete(null);
-        void fetchTimesheets();
       } else {
         const errorData = await response.json();
+        setTimesheets(previousTimesheets);
         showToast(errorData.error || 'Failed to delete timesheet', 'error');
         setError(errorData.error || 'Failed to delete timesheet');
       }
     } catch (err) {
+      setTimesheets(previousTimesheets);
       showToast('Failed to delete timesheet', 'error');
       setError('Failed to delete timesheet');
     } finally {
@@ -1899,6 +1942,65 @@ const TimesheetPage = () => {
             </Box>
           )}
         </Surface>
+
+        {/* Today's pending task reminder */}
+        <Dialog
+          open={dueTodayReminder.open}
+          onClose={() => setDueTodayReminder((current) => ({ ...current, open: false }))}
+          maxWidth="sm"
+          fullWidth
+          PaperProps={{ sx: { borderRadius: '20px', overflow: 'hidden', boxShadow: '0 24px 70px rgba(16,24,40,0.28)' } }}
+        >
+          <Box sx={{ background: `linear-gradient(135deg, ${COLORS.primary} 0%, ${COLORS.primaryDark} 100%)`, color: 'white', p: { xs: 2.5, sm: 3 } }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <Box sx={{ width: 46, height: 46, borderRadius: '14px', display: 'grid', placeItems: 'center', bgcolor: 'rgba(255,255,255,0.2)' }}>
+                <NotificationsActiveIcon />
+              </Box>
+              <Box>
+                <DialogTitle sx={{ color: 'white', p: 0, fontWeight: 800 }}>Task reminder</DialogTitle>
+                <Typography variant="body2" sx={{ opacity: 0.92 }}>
+                  {dueTodayReminder.tasks.length === 1
+                    ? '1 pending task is due today.'
+                    : `${dueTodayReminder.tasks.length} pending tasks are due today.`}
+                </Typography>
+              </Box>
+            </Box>
+          </Box>
+
+          <DialogContent sx={{ p: { xs: 2.5, sm: 3 } }}>
+            <Stack spacing={1.25}>
+              {dueTodayReminder.tasks.map((task) => (
+                <Box
+                  key={task.id}
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 1.5,
+                    p: 1.5,
+                    borderRadius: '12px',
+                    border: `1px solid ${alpha(COLORS.primary, 0.22)}`,
+                    bgcolor: alpha(COLORS.primary, 0.05),
+                  }}
+                >
+                  <AccessTimeIcon sx={{ color: COLORS.primary, flexShrink: 0 }} />
+                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                    <Typography sx={{ fontWeight: 700, color: COLORS.ink }} noWrap>{task.title}</Typography>
+                    <Typography variant="caption" sx={{ color: COLORS.muted }}>
+                      Due today{task.priority ? ` • ${task.priority.charAt(0).toUpperCase()}${task.priority.slice(1)} priority` : ''}
+                    </Typography>
+                  </Box>
+                  <Chip label="Pending" size="small" color="warning" variant="outlined" />
+                </Box>
+              ))}
+            </Stack>
+          </DialogContent>
+
+          <DialogActions sx={{ px: 3, pb: 3 }}>
+            <GradientButton onClick={() => setDueTodayReminder((current) => ({ ...current, open: false }))}>
+              Got it
+            </GradientButton>
+          </DialogActions>
+        </Dialog>
 
         {/* Add/Edit dialog */}
         <Dialog open={openDialog} onClose={handleCloseDialog} maxWidth="md" fullWidth PaperProps={{ sx: { borderRadius: '20px', overflow: 'hidden', boxShadow: '0 20px 60px rgba(16,24,40,0.25)', maxHeight: 'calc(100vh - 48px)', display: 'flex', flexDirection: 'column' } }}>

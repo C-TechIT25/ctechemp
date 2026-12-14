@@ -72,6 +72,8 @@ import {
   Category as CategoryIcon,
   EventBusy,
   EventAvailable,
+  NotificationsActive,
+  Warning as WarningIcon,
 } from '@mui/icons-material';
 import { DatePicker } from "@mui/x-date-pickers";
 import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFns";
@@ -341,6 +343,10 @@ const Todo = () => {
   const [filterCategory, setFilterCategory] = useState([]);
   const [viewMode, setViewMode] = useState('table'); // 'table' | 'calendar'
   const [sortConfig, setSortConfig] = useState({ key: 'due_date', direction: 'asc' });
+  const [hasLoadedTodos, setHasLoadedTodos] = useState(false);
+  const [dueTodayReminder, setDueTodayReminder] = useState({ open: false, tasks: [] });
+  const [todoToDelete, setTodoToDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Calendar state
   const [calendarView, setCalendarView] = useState('month');
@@ -477,6 +483,7 @@ const Todo = () => {
       if (response.ok) {
         const data = await response.json();
         setTodos((current) => JSON.stringify(current) === JSON.stringify(data) ? current : data);
+        setHasLoadedTodos(true);
         fetchStats(data);
       } else {
         const errorText = await response.text();
@@ -538,6 +545,33 @@ const Todo = () => {
   }, [empId]);
 
   useRefreshOnReturn(() => fetchTodos({ background: true }));
+
+  useEffect(() => {
+    if (!hasLoadedTodos || !empId) return;
+
+    const pendingDueToday = todos.filter((todo) => {
+      if (String(todo.status || '').toLowerCase() !== 'pending' || !todo.due_date) return false;
+      try {
+        return isToday(parseISO(todo.due_date));
+      } catch {
+        return false;
+      }
+    });
+
+    if (pendingDueToday.length === 0) return;
+
+    const todayKey = format(new Date(), 'yyyy-MM-dd');
+    const reminderKey = `Todo:due-today-reminder:${empId}:${todayKey}`;
+
+    try {
+      if (sessionStorage.getItem(reminderKey)) return;
+      sessionStorage.setItem(reminderKey, 'shown');
+    } catch {
+      // The reminder can still be shown when browser storage is unavailable.
+    }
+
+    setDueTodayReminder({ open: true, tasks: pendingDueToday });
+  }, [empId, hasLoadedTodos, todos]);
 
   const resetForm = () => {
     setFormData({
@@ -622,9 +656,26 @@ const Todo = () => {
       });
 
       if (response.ok) {
+        const result = await response.json().catch(() => ({}));
+        const savedTodo = result?.data || result?.todo || result;
+        const nextTodo = {
+          ...(dialogMode === 'edit' ? editingTodo : {}),
+          ...payload,
+          ...savedTodo,
+          id: savedTodo?.id || result?.todo_id || editingTodo?.id || `temp-${Date.now()}`,
+        };
+        const nextTodos = dialogMode === 'edit' && editingTodo
+          ? todos.map((todo) => todo.id === editingTodo.id ? nextTodo : todo)
+          : [nextTodo, ...todos];
+
+        setTodos(nextTodos);
+        setStats(calculateLocalStats(nextTodos));
         setSuccess(dialogMode === 'edit' ? 'Todo updated successfully!' : 'Todo added successfully!');
         handleCloseDialog();
-        fetchTodos();
+        fetchStats(nextTodos);
+        if (!savedTodo?.id && !result?.todo_id && dialogMode === 'add') {
+          fetchTodos({ background: true });
+        }
       } else {
         const errorData = await response.json();
         setError(errorData.error || 'Failed to save todo');
@@ -637,25 +688,48 @@ const Todo = () => {
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this todo?')) return;
+  const handleDelete = async () => {
+    if (!todoToDelete?.id) return;
 
+    const deletedTodo = todoToDelete;
+    const previousTodos = todos;
+    const remainingTodos = previousTodos.filter((todo) => todo.id !== deletedTodo.id);
+
+    // Update the UI immediately; the API request completes in the background.
+    setTodos(remainingTodos);
+    setStats(calculateLocalStats(remainingTodos));
+    setTodoToDelete(null);
+    setDeleting(true);
     try {
-      const response = await fetch(`${API_BASE_URL}todos/${id}`, { method: 'DELETE' });
+      const response = await fetch(`${API_BASE_URL}todos/${deletedTodo.id}`, { method: 'DELETE' });
 
       if (response.ok) {
         setSuccess('Todo deleted successfully!');
-        fetchTodos();
+        fetchStats(remainingTodos);
       } else {
         const errorData = await response.json();
+        setTodos(previousTodos);
+        setStats(calculateLocalStats(previousTodos));
         setError(errorData.error || 'Failed to delete todo');
       }
     } catch (err) {
+      setTodos(previousTodos);
+      setStats(calculateLocalStats(previousTodos));
       setError('Failed to delete todo');
+    } finally {
+      setDeleting(false);
     }
   };
 
   const handleStatusChange = async (id, newStatus) => {
+    const previousTodos = todos;
+    const updatedTodos = previousTodos.map((todo) => todo.id === id ? { ...todo, status: newStatus } : todo);
+
+    setTodos(updatedTodos);
+    setStats(calculateLocalStats(updatedTodos));
+    setEventPopover((current) => current.todo?.id === id
+      ? { ...current, todo: { ...current.todo, status: newStatus } }
+      : current);
     try {
       const response = await fetch(`${API_BASE_URL}todos/${id}/status`, {
         method: 'PATCH',
@@ -665,12 +739,16 @@ const Todo = () => {
 
       if (response.ok) {
         setSuccess('Status updated successfully!');
-        fetchTodos();
+        fetchStats(updatedTodos);
       } else {
         const errorData = await response.json();
+        setTodos(previousTodos);
+        setStats(calculateLocalStats(previousTodos));
         setError(errorData.error || 'Failed to update status');
       }
     } catch (err) {
+      setTodos(previousTodos);
+      setStats(calculateLocalStats(previousTodos));
       setError('Failed to update status');
     }
   };
@@ -851,7 +929,7 @@ const Todo = () => {
   const renderCalendarView = () => (
     <Grid container spacing={3}>
       <Grid item xs={12} lg={9}>
-        <Surface sx={{ p: { xs: 2, sm: 3 }, height: { lg: '74vh' }, minHeight: 560 }}>
+        <Surface sx={{ p: { xs: 2, sm: 3 }, height: { lg: '74vh' }, minHeight: 560 ,minWidth:'1000px'}}>
           <Box sx={{ height: '100%' }}>
             <StyledCalendar sx={{ height: '100%' }}>
               <Calendar
@@ -859,7 +937,7 @@ const Todo = () => {
                 events={calendarEvents}
                 startAccessor="start"
                 endAccessor="end"
-                style={{ height: isMobile ? 480 : '90%' }}
+                style={{ height: isMobile ? 480 : '100%' }}
                 eventPropGetter={(event) => ({ style: event.style })}
                 views={['month', 'week', 'day', 'agenda']}
                 view={calendarView}
@@ -889,7 +967,7 @@ const Todo = () => {
 
       <Grid item xs={12} lg={3}>
         <Stack spacing={2.5}>
-          <Surface sx={{ p: 2.5 }}>
+          <Surface sx={{ p: 2.5,minWidth:'500px' }}>
             <Typography sx={{ fontWeight: 700, mb: 1.5, color: COLORS.ink }}>
               <Display>Priority key</Display>
             </Typography>
@@ -1125,7 +1203,7 @@ const Todo = () => {
                         <Tooltip title="Delete" arrow>
                           <IconButton
                             size="small"
-                            onClick={() => handleDelete(todo.id)}
+                            onClick={() => setTodoToDelete(todo)}
                             sx={{ bgcolor: alpha(COLORS.danger, 0.08), color: COLORS.danger, '&:hover': { bgcolor: COLORS.danger, color: 'white' } }}
                           >
                             <DeleteIcon fontSize="small" />
@@ -1448,7 +1526,7 @@ const Todo = () => {
                       <IconButton
                         size="small"
                         onClick={() => {
-                          handleDelete(eventPopover.todo.id);
+                          setTodoToDelete(eventPopover.todo);
                           handleCloseEventPopover();
                         }}
                         sx={{ bgcolor: alpha(COLORS.danger, 0.08), color: COLORS.danger, '&:hover': { bgcolor: COLORS.danger, color: 'white' } }}
@@ -1462,6 +1540,114 @@ const Todo = () => {
             </>
           )}
         </Popover>
+
+        {/* Today's pending task reminder */}
+        <Dialog
+          open={dueTodayReminder.open}
+          onClose={() => setDueTodayReminder((current) => ({ ...current, open: false }))}
+          maxWidth="sm"
+          fullWidth
+          PaperProps={{ sx: { borderRadius: '20px', overflow: 'hidden', boxShadow: '0 24px 70px rgba(16,24,40,0.28)' } }}
+        >
+          <Box sx={{ background: `linear-gradient(135deg, ${COLORS.primary} 0%, ${COLORS.primaryDark} 100%)`, color: 'white', p: { xs: 2.5, sm: 3 } }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <Box sx={{ width: 46, height: 46, borderRadius: '14px', display: 'grid', placeItems: 'center', bgcolor: 'rgba(255,255,255,0.2)' }}>
+                <NotificationsActive />
+              </Box>
+              <Box>
+                <DialogTitle sx={{ color: 'white', p: 0, fontWeight: 800 }}>
+                  Task reminder
+                </DialogTitle>
+                <Typography variant="body2" sx={{ opacity: 0.92 }}>
+                  {dueTodayReminder.tasks.length === 1
+                    ? '1 pending task is due today.'
+                    : `${dueTodayReminder.tasks.length} pending tasks are due today.`}
+                </Typography>
+              </Box>
+            </Box>
+          </Box>
+
+          <DialogContent sx={{ p: { xs: 2.5, sm: 3 } }}>
+            <Stack spacing={1.25}>
+              {dueTodayReminder.tasks.map((task) => (
+                <Box
+                  key={task.id}
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 1.5,
+                    p: 1.5,
+                    borderRadius: '12px',
+                    border: `1px solid ${alpha(COLORS.primary, 0.22)}`,
+                    bgcolor: alpha(COLORS.primary, 0.05),
+                  }}
+                >
+                  <AccessTimeIcon sx={{ color: COLORS.primary, flexShrink: 0 }} />
+                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                    <Typography sx={{ fontWeight: 700, color: COLORS.ink }} noWrap>
+                      {task.title}
+                    </Typography>
+                    <Typography variant="caption" sx={{ color: COLORS.muted }}>
+                      Due today{task.priority ? ` • ${task.priority.charAt(0).toUpperCase()}${task.priority.slice(1)} priority` : ''}
+                    </Typography>
+                  </Box>
+                  <Chip label="Pending" size="small" color="warning" variant="outlined" />
+                </Box>
+              ))}
+            </Stack>
+          </DialogContent>
+
+          <DialogActions sx={{ px: 3, pb: 3 }}>
+            <GradientButton onClick={() => setDueTodayReminder((current) => ({ ...current, open: false }))}>
+              View tasks
+            </GradientButton>
+          </DialogActions>
+        </Dialog>
+
+        {/* Delete confirmation dialog */}
+        <Dialog
+          open={Boolean(todoToDelete)}
+          onClose={() => !deleting && setTodoToDelete(null)}
+          maxWidth="xs"
+          fullWidth
+          PaperProps={{ sx: { borderRadius: '18px', p: 1 } }}
+        >
+          <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1.5, fontWeight: 700, color: COLORS.ink }}>
+            <Box sx={{ display: 'flex', p: 1, borderRadius: '50%', bgcolor: alpha(COLORS.danger, 0.1), color: COLORS.danger }}>
+              <WarningIcon />
+            </Box>
+            Delete task?
+          </DialogTitle>
+          <DialogContent>
+            <Typography variant="body2" sx={{ color: COLORS.muted }}>
+              Are you sure you want to delete{' '}
+              <Box component="span" sx={{ fontWeight: 700, color: COLORS.ink }}>
+                {todoToDelete?.title || 'this task'}
+              </Box>
+              ? This action cannot be undone.
+            </Typography>
+          </DialogContent>
+          <DialogActions sx={{ px: 3, pb: 2 }}>
+            <Button
+              onClick={() => setTodoToDelete(null)}
+              disabled={deleting}
+              variant="outlined"
+              sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 600, borderColor: COLORS.border, color: COLORS.muted }}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleDelete}
+              disabled={deleting}
+              variant="contained"
+              color="error"
+              startIcon={deleting ? <CircularProgress size={18} color="inherit" /> : <DeleteIcon />}
+              sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700, minWidth: 110 }}
+            >
+              {deleting ? 'Deleting…' : 'Delete'}
+            </Button>
+          </DialogActions>
+        </Dialog>
 
         {/* Add/Edit Todo Dialog */}
         <Dialog
